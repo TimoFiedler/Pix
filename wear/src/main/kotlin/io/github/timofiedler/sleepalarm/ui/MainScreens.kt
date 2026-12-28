@@ -120,7 +120,7 @@ private fun MainScreen(ui: UiState, actions: UiActions, openTime: () -> Unit, op
 @Composable
 private fun Header(ui: UiState, now: Long) {
     val next = ui.schedule.snooze ?: ui.schedule.deadline
-    Column(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(Modifier.fillMaxWidth().padding(top = 26.dp, bottom = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Text(
             when {
                 ui.state.phase == Phase.SNOOZED -> "Schlummert bis"

@@ -1,12 +1,12 @@
 package io.github.timofiedler.sleepalarm
 
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.view.View
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.graphics.asAndroidBitmap
-import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import io.github.timofiedler.sleepalarm.core.AlarmConfig
@@ -24,14 +24,18 @@ import java.io.File
 class ScreenshotTest {
     @get:Rule val rule = createComposeRule()
 
+    private lateinit var view: View
+
     private fun save(name: String) {
         val f = File("build/screens/$name.png").apply { parentFile!!.mkdirs() }
-        f.outputStream().use { rule.onRoot().captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it) }
+        val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+        rule.runOnUiThread { view.draw(Canvas(bitmap)) }
+        f.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
     private fun show(content: @Composable () -> Unit) {
         rule.mainClock.autoAdvance = false
-        rule.setContent { content() }
+        rule.setContent { view = LocalView.current; content() }
         rule.mainClock.advanceTimeBy(500)
     }
 

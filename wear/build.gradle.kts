@@ -6,9 +6,6 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
-// Signierung nur über Umgebungsvariablen (GitHub-Secrets oder lokal), nie über Dateien im Repo.
-val keystorePath: String? = System.getenv("SLEEPALARM_KEYSTORE")
-
 android {
     namespace = "io.github.timofiedler.sleepalarm"
     compileSdk = 36
@@ -20,21 +17,12 @@ android {
         versionCode = providers.gradleProperty("app.versionCode").get().toInt()
         versionName = providers.gradleProperty("app.versionName").get()
     }
-    signingConfigs {
-        if (keystorePath != null) create("release") {
-            storeFile = file(keystorePath)
-            storeType = "PKCS12"
-            storePassword = System.getenv("SLEEPALARM_KEYSTORE_PASSWORD")
-            keyAlias = "sleepalarm"
-            keyPassword = System.getenv("SLEEPALARM_KEYSTORE_PASSWORD")
-        }
-    }
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
-            signingConfig = signingConfigs.findByName("release")
+            // Bleibt unsigniert; scripts/sign.sh signiert mit dem Schlüssel außerhalb des Repos.
         }
         // Release-Code (inkl. R8) plus Fernsteuerung für die Emulator-Tests. Wird nie veröffentlicht.
         create("e2e") {
