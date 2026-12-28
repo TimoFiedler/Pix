@@ -1,0 +1,7 @@
+<resources>
+    <string name="app_name">Sleep Alarm</string>
+    <string name="channel_ring">Wecker</string>
+    <string name="wake_up">Aufwachen!</string>
+    <string name="snooze">Schlummern</string>
+    <string name="stop">Aus</string>
+</resources>

@@ -1,0 +1,103 @@
+package io.github.timofiedler.sleepalarm.ui
+
+import android.Manifest
+import android.app.NotificationManager
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.provider.Settings
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import io.github.timofiedler.sleepalarm.alarm.AlarmEngine
+import io.github.timofiedler.sleepalarm.alarm.Notifications
+import io.github.timofiedler.sleepalarm.alarm.Store
+import io.github.timofiedler.sleepalarm.core.AlarmConfig
+import io.github.timofiedler.sleepalarm.core.Phase
+import io.github.timofiedler.sleepalarm.log
+
+class MainActivity : ComponentActivity() {
+    private var ui by mutableStateOf(UiState())
+    private val refresh: () -> Unit = { runOnUiThread { load() } }
+    private val permission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        load()
+        // Dauerhaft abgelehnt: Android zeigt keinen Dialog mehr, also in die Einstellungen führen.
+        if (!granted) open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        load()
+        val actions = UiActions(
+            change = { f -> AlarmEngine.updateConfig(this, f); askNotifications() },
+            startTest = { AlarmEngine.startTest(this); askNotifications() },
+            cancelTest = { AlarmEngine.cancelTest(this) },
+            fix = ::fix,
+        )
+        setContent { MainApp(ui, actions) }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        AlarmEngine.addListener(refresh)
+        AlarmEngine.evaluate(this, "ui")
+        if (Store(this).state.phase == Phase.RINGING) startActivity(Notifications.ringActivityIntent(this))
+    }
+
+    override fun onPause() { AlarmEngine.removeListener(refresh); super.onPause() }
+
+    private fun load() {
+        val store = Store(this)
+        ui = UiState(store.config, store.state, AlarmEngine.preview(this), problems())
+    }
+
+    private fun problems(): List<Problem> = buildList {
+        val nm = getSystemService(NotificationManager::class.java)
+        if (!nm.areNotificationsEnabled()) add(Problem.NOTIFICATIONS)
+        if (Build.VERSION.SDK_INT >= 34 && !nm.canUseFullScreenIntent()) add(Problem.FULL_SCREEN)
+        if (!AlarmEngine.canScheduleExact(this@MainActivity)) add(Problem.EXACT)
+    }
+
+    private fun askNotifications() {
+        if (Build.VERSION.SDK_INT >= 33 && !has(Manifest.permission.POST_NOTIFICATIONS) && ui.config.let { it.enabled || ui.testRunning }) {
+            permission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
+    private fun has(p: String) = checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED
+
+    private fun fix(p: Problem) {
+        val pkg = Uri.parse("package:$packageName")
+        when (p) {
+            Problem.NOTIFICATIONS ->
+                if (Build.VERSION.SDK_INT >= 33) permission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                else open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkg))
+            Problem.FULL_SCREEN ->
+                if (Build.VERSION.SDK_INT >= 34) open(Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, pkg))
+            Problem.EXACT ->
+                if (Build.VERSION.SDK_INT >= 31) open(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, pkg))
+        }
+    }
+
+    private fun open(i: Intent) {
+        try { startActivity(i) } catch (e: RuntimeException) { log("SETTINGS_FAILED", e) }
+    }
+}
+
+enum class Problem(val text: String) {
+    NOTIFICATIONS("Benachrichtigungen erlauben"),
+    FULL_SCREEN("Vollbild-Wecker erlauben"),
+    EXACT("Exakte Wecker erlauben"),
+}
+
+class UiActions(
+    val change: ((AlarmConfig) -> AlarmConfig) -> Unit,
+    val startTest: () -> Unit,
+    val cancelTest: () -> Unit,
+    val fix: (Problem) -> Unit,
+)

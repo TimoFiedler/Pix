@@ -1,0 +1,77 @@
+name: CI
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+
+# Nur lesen; Schreibrechte hat ausschließlich der Release-Job in release.yml.
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    # Bei PRs aus diesem Repo lief der Push-Lauf schon.
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Build, tasks: assembleRelease assembleE2e }
+          - { name: Unit-Tests, tasks: ":core:test testDebugUnitTest" }
+          - { name: Lint, tasks: lintRelease }
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with: { distribution: temurin, java-version: 21, cache: gradle }
+      - run: ./gradlew ${{ matrix.tasks }} --continue
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
+        if: matrix.name == 'Build'
+        with: { name: e2e-apk, path: wear/build/outputs/apk/e2e/*.apk, retention-days: 7, if-no-files-found: error }
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
+        if: failure()
+        with: { name: "berichte-${{ matrix.name }}", path: "**/build/reports", retention-days: 7 }
+
+  emulator:
+    name: Wear-OS-Emulator (${{ matrix.tests }}, API ${{ matrix.api }})
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        tests: [deadline killed, doze reboot, missed quicktest, locked_reboot]
+        api: [34]
+        tag: [android-wear]
+        include:
+          - { tests: deadline killed doze, api: 36, tag: android-wear-signed }
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
+        with: { name: e2e-apk, path: apk }
+      - name: Emulator starten
+        env:
+          IMAGE: system-images;android-${{ matrix.api }};${{ matrix.tag }};x86_64
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          SDK=$ANDROID_HOME/cmdline-tools/latest/bin
+          yes | $SDK/sdkmanager --licenses >/dev/null || true
+          $SDK/sdkmanager "$IMAGE" emulator platform-tools | tail -1
+          echo no | $SDK/avdmanager create avd -n wear -k "$IMAGE" -d wearos_large_round
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          mkdir -p e2e-out
+          nohup $ANDROID_HOME/emulator/emulator -avd wear -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > e2e-out/emulator.log 2>&1 &
+          $ANDROID_HOME/platform-tools/adb wait-for-device
+          timeout 300 bash -c 'until [ "$('$ANDROID_HOME'/platform-tools/adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 2; done'
+      - name: Tests
+        run: scripts/e2e.sh apk/*.apk ${{ matrix.tests }}
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
+        if: always()
+        with: { name: "emulator-${{ matrix.api }}-${{ strategy.job-index }}", path: e2e-out, retention-days: 7 }

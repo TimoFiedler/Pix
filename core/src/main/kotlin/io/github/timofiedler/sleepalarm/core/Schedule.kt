@@ -1,0 +1,154 @@
+package io.github.timofiedler.sleepalarm.core
+
+import java.time.Instant
+import java.time.ZoneId
+import java.time.ZonedDateTime
+
+enum class Phase { IDLE, RINGING, SNOOZED }
+
+enum class RingReason { DEADLINE, MISSED, SMART, SNOOZE, RESUMED, TEST }
+
+/** Schnelltest: eine komplette Nacht im Zeitraffer, unabhängig vom echten Wecker. */
+data class TestPlan(val startedAt: Long, val windowStart: Long, val deadline: Long)
+
+/** Alles, was einen Neustart überleben muss. */
+data class AlarmState(
+    /** Klingelzeiten bis einschließlich hier sind erledigt. */
+    val handledUntil: Long = 0,
+    val phase: Phase = Phase.IDLE,
+    /** Klingelzeit, zu der das laufende Klingeln/Schlummern gehört. */
+    val activeDeadline: Long = 0,
+    val activeIsTest: Boolean = false,
+    /** Beginn des Klingelns, beim Schlummern der Zeitpunkt des Schlummerns. */
+    val ringStartedAt: Long = 0,
+    val snoozeUntil: Long = 0,
+    /** "Nacht starten" wurde für diese Klingelzeit gedrückt. */
+    val nightForDeadline: Long = 0,
+    val test: TestPlan? = null,
+)
+
+/** Eine Nacht aus Sicht der Messung. */
+data class NightPlan(val trackStart: Long, val windowStart: Long, val deadline: Long, val isTest: Boolean)
+
+/** Ergebnis der Planung: welche Systemwecker gestellt sein müssen und was sofort zu tun ist. */
+data class Schedule(
+    val deadline: Long? = null,
+    val testDeadline: Long? = null,
+    val snooze: Long? = null,
+    /** Kontrollwecker: prüft kurz nach jedem Klingelzeitpunkt, ob wirklich geklingelt wird. */
+    val watchdog: Long? = null,
+    val trackStart: Long? = null,
+    val ringNow: RingReason? = null,
+    /** Deadline, zu der [ringNow] gehört. */
+    val ringDeadline: Long = 0,
+    val ringIsTest: Boolean = false,
+    /** Nacht, die jetzt gemessen werden soll. */
+    val track: NightPlan? = null,
+)
+
+/**
+ * Reine Funktionen ohne Android-Abhängigkeit. Die Klingelzeit wird immer frisch aus der
+ * Einstellung berechnet, daher überleben Neustart, Zeitzonenwechsel und Uhrkorrektur.
+ */
+object Planner {
+    const val MINUTE = 60_000L
+    /** So lange wird ein verpasster Wecker (Uhr aus, Neustart) noch nachgeholt. */
+    const val GRACE = 60 * MINUTE
+    /** Messung beginnt spätestens so lange vor dem Weckfenster, damit es Vergleichswerte gibt. */
+    const val BASELINE = 90 * MINUTE
+    const val WATCHDOG = MINUTE
+
+    /** Erste Klingelzeit strikt nach [after]. */
+    fun nextDeadline(config: AlarmConfig, after: Long, zone: ZoneId): Long? {
+        if (!config.enabled) return null
+        val from = Instant.ofEpochMilli(after).atZone(zone).toLocalDate()
+        for (i in 0L..8L) {
+            val day = from.plusDays(i)
+            if (!config.ringsOn(day.dayOfWeek)) continue
+            // Nicht existierende Zeiten (Sommerzeit) verschiebt ZonedDateTime um die Lücke nach vorn.
+            val t = ZonedDateTime.of(day.atTime(config.hour, config.minute), zone).toInstant().toEpochMilli()
+            if (t > after) return t
+        }
+        return null
+    }
+
+    fun plan(config: AlarmConfig, state: AlarmState, now: Long, zone: ZoneId): Schedule {
+        val s = planWithoutWatchdog(config, state, now, zone)
+        val next = if (s.ringNow != null) now else listOfNotNull(s.deadline, s.testDeadline, s.snooze).minOrNull()
+        return s.copy(watchdog = next?.plus(WATCHDOG))
+    }
+
+    private fun planWithoutWatchdog(config: AlarmConfig, state: AlarmState, now: Long, zone: ZoneId): Schedule {
+        val regular = nextDeadline(config, maxOf(state.handledUntil, now - GRACE), zone)
+        val test = state.test?.takeIf { it.deadline > now - GRACE }
+        var s = Schedule(
+            deadline = regular?.takeIf { it > now },
+            testDeadline = test?.deadline?.takeIf { it > now },
+        )
+        fun ring(reason: RingReason, deadline: Long, isTest: Boolean) =
+            s.copy(ringNow = reason, ringDeadline = deadline, ringIsTest = isTest)
+        fun due(deadline: Long) = if (now - deadline < MINUTE / 2) RingReason.DEADLINE else RingReason.MISSED
+
+        when (state.phase) {
+            Phase.RINGING -> return ring(RingReason.RESUMED, state.activeDeadline, state.activeIsTest)
+            Phase.SNOOZED -> {
+                if (state.snoozeUntil <= now) return ring(RingReason.SNOOZE, state.activeDeadline, state.activeIsTest)
+                s = s.copy(snooze = state.snoozeUntil)
+                // Vor der Deadline geschlummert: sie bleibt die Grenze und bricht das Schlummern ab.
+                if (state.activeDeadline in (state.ringStartedAt + 1)..now) {
+                    return ring(due(state.activeDeadline), state.activeDeadline, state.activeIsTest)
+                }
+                if (regular != null && regular <= now && regular != state.activeDeadline) {
+                    return ring(due(regular), regular, false)
+                }
+                return s
+            }
+            Phase.IDLE -> Unit
+        }
+        if (regular != null && regular <= now) return ring(due(regular), regular, false)
+        if (test != null && test.deadline <= now) return ring(RingReason.TEST, test.deadline, true)
+
+        if (test != null) {
+            return s.copy(track = NightPlan(test.startedAt, test.windowStart, test.deadline, true))
+        }
+        if (regular != null) {
+            val windowStart = regular - config.windowMinutes * MINUTE
+            val manual = state.nightForDeadline == regular
+            val trackStart = if (manual) now else windowStart - BASELINE
+            // Ohne Weckfenster nur messen, wenn ausdrücklich gewünscht.
+            if (manual || config.windowMinutes > 0) {
+                s = if (now >= trackStart) s.copy(track = NightPlan(trackStart, windowStart, regular, false))
+                else s.copy(trackStart = trackStart)
+            }
+        }
+        return s
+    }
+
+    // --- Zustandsübergänge ---
+
+    fun ringing(state: AlarmState, deadline: Long, isTest: Boolean, now: Long): AlarmState = state.copy(
+        phase = Phase.RINGING, activeDeadline = deadline, activeIsTest = isTest, ringStartedAt = now, snoozeUntil = 0,
+    )
+
+    fun snoozed(state: AlarmState, now: Long, duration: Long): AlarmState =
+        if (state.phase == Phase.IDLE) state
+        else state.copy(phase = Phase.SNOOZED, ringStartedAt = now, snoozeUntil = now + duration)
+
+    /** Ausgeschaltet: diese Klingelzeit ist erledigt, einmalige Wecker werden deaktiviert. */
+    fun dismissed(config: AlarmConfig, state: AlarmState, now: Long): Pair<AlarmConfig, AlarmState> {
+        if (state.phase == Phase.IDLE) return config to state
+        val base = state.copy(phase = Phase.IDLE, activeDeadline = 0, activeIsTest = false, ringStartedAt = 0, snoozeUntil = 0)
+        if (state.activeIsTest) return config to base.copy(test = null)
+        val next = base.copy(handledUntil = maxOf(state.activeDeadline, now), nightForDeadline = 0)
+        return (if (config.once) config.copy(enabled = false) else config) to next
+    }
+
+    /** Neue Einstellung übernehmen. Eine geänderte Weckzeit gilt ab jetzt und holt nichts nach. */
+    fun edited(old: AlarmConfig, new: AlarmConfig, state: AlarmState, now: Long): AlarmState {
+        if (old.sameTiming(new)) return state
+        val keepRinging = state.phase != Phase.IDLE && (new.enabled || state.activeIsTest)
+        val base = state.copy(handledUntil = now, nightForDeadline = 0)
+        return if (keepRinging || state.phase == Phase.IDLE) base
+        else base.copy(phase = Phase.IDLE, activeDeadline = 0, activeIsTest = false, ringStartedAt = 0, snoozeUntil = 0)
+    }
+}

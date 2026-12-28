@@ -1,0 +1,165 @@
+package io.github.timofiedler.sleepalarm.core
+
+import org.junit.Assert.*
+import org.junit.Test
+import java.time.DayOfWeek
+import java.time.LocalDateTime
+import java.time.ZoneId
+
+class PlannerTest {
+    private val berlin = ZoneId.of("Europe/Berlin")
+    private val cfg = AlarmConfig(enabled = true, hour = 6, minute = 30, windowMinutes = 30)
+    private fun t(s: String, z: ZoneId = berlin) = LocalDateTime.parse(s).atZone(z).toInstant().toEpochMilli()
+    private fun plan(c: AlarmConfig, s: AlarmState, now: String) = Planner.plan(c, s, t(now), berlin)
+
+    @Test fun `naechste Klingelzeit heute oder morgen`() {
+        assertEquals(t("2026-03-10T06:30"), Planner.nextDeadline(cfg, t("2026-03-10T05:00"), berlin))
+        assertEquals(t("2026-03-11T06:30"), Planner.nextDeadline(cfg, t("2026-03-10T06:30"), berlin))
+    }
+
+    @Test fun `nur gewaehlte Wochentage`() {
+        val mo = cfg.copy(days = 1)
+        assertEquals(t("2026-03-16T06:30"), Planner.nextDeadline(mo, t("2026-03-09T06:30"), berlin))
+        assertEquals(t("2026-03-16T06:30"), Planner.nextDeadline(cfg.copy(days = AlarmConfig.WORKDAYS), t("2026-03-13T07:00"), berlin))
+    }
+
+    @Test fun `ausgeschaltet stellt nichts`() {
+        assertEquals(Schedule(), plan(cfg.copy(enabled = false), AlarmState(), "2026-03-10T05:00"))
+    }
+
+    @Test fun `Sommerzeit - fehlende Stunde klingelt trotzdem`() {
+        val c = cfg.copy(hour = 2, minute = 30)
+        assertEquals(t("2026-03-29T03:30"), Planner.nextDeadline(c, t("2026-03-28T22:00"), berlin))
+        // Ortszeit bleibt über die Umstellung gleich
+        assertEquals(t("2026-03-29T06:30"), Planner.nextDeadline(cfg, t("2026-03-28T22:00"), berlin))
+        assertEquals(t("2026-10-25T06:30"), Planner.nextDeadline(cfg, t("2026-10-24T22:00"), berlin))
+    }
+
+    @Test fun `Winterzeit - doppelte Stunde klingelt nur einmal`() {
+        val c = cfg.copy(hour = 2, minute = 30)
+        val first = Planner.nextDeadline(c, t("2026-10-24T22:00"), berlin)!!
+        assertEquals(t("2026-10-26T02:30"), Planner.nextDeadline(c, first, berlin))
+    }
+
+    @Test fun `Zeitzonenwechsel folgt der Ortszeit`() {
+        val ny = ZoneId.of("America/New_York")
+        val now = t("2026-03-10T20:00")
+        assertEquals(t("2026-03-11T06:30", ny), Planner.plan(cfg, AlarmState(), now, ny).deadline)
+    }
+
+    @Test fun `verpasst innerhalb einer Stunde wird nachgeholt, danach nicht`() {
+        val s = plan(cfg, AlarmState(), "2026-03-10T07:15")
+        assertEquals(RingReason.MISSED, s.ringNow)
+        assertEquals(t("2026-03-10T06:30"), s.ringDeadline)
+        val late = plan(cfg, AlarmState(), "2026-03-10T07:31")
+        assertNull(late.ringNow)
+        assertEquals(t("2026-03-11T06:30"), late.deadline)
+    }
+
+    @Test fun `Einschalten nach der Weckzeit klingelt nicht sofort`() {
+        val now = t("2026-03-10T06:45")
+        val st = Planner.edited(cfg.copy(enabled = false), cfg, AlarmState(), now)
+        val s = Planner.plan(cfg, st, now, berlin)
+        assertNull(s.ringNow)
+        assertEquals(t("2026-03-11T06:30"), s.deadline)
+    }
+
+    @Test fun `Uhr steht nach leerem Akku auf 1970`() {
+        val st = AlarmState(handledUntil = t("2026-03-09T06:30"))
+        assertEquals(t("2026-03-10T06:30"), Planner.plan(cfg, st, 0, berlin).deadline)
+        assertEquals(RingReason.MISSED, plan(cfg, st, "2026-03-10T06:40").ringNow)
+    }
+
+    @Test fun `frueh geweckt - Deadline bleibt scharf bis ausgeschaltet`() {
+        val now = t("2026-03-10T06:10"); val dl = t("2026-03-10T06:30")
+        val ringing = Planner.ringing(AlarmState(), dl, false, now)
+        assertEquals(dl, Planner.plan(cfg, ringing, now, berlin).deadline)
+        val snoozed = Planner.snoozed(ringing, now, 5 * Planner.MINUTE)
+        val s = Planner.plan(cfg, snoozed, now, berlin)
+        assertEquals(dl, s.deadline); assertEquals(now + 5 * Planner.MINUTE, s.snooze)
+        val (c2, off) = Planner.dismissed(cfg, ringing, now)
+        val after = Planner.plan(c2, off, now, berlin)
+        assertNull(after.ringNow); assertEquals(t("2026-03-11T06:30"), after.deadline)
+    }
+
+    @Test fun `Schlummern nach der Deadline klingelt erneut`() {
+        val dl = t("2026-03-10T06:30")
+        val st = Planner.snoozed(Planner.ringing(AlarmState(), dl, false, dl), dl, 5 * Planner.MINUTE)
+        assertNull(plan(cfg, st, "2026-03-10T06:33").ringNow)
+        assertEquals(RingReason.SNOOZE, plan(cfg, st, "2026-03-10T06:35").ringNow)
+        // Neustart lange danach: Schlummern geht nicht verloren
+        assertEquals(RingReason.SNOOZE, plan(cfg, st, "2026-03-10T08:35").ringNow)
+    }
+
+    @Test fun `Schlummern vor der Deadline endet spaetestens an der Deadline`() {
+        val dl = t("2026-03-10T06:30")
+        val early = Planner.snoozed(Planner.ringing(AlarmState(), dl, false, t("2026-03-10T06:20")), t("2026-03-10T06:28"), 5 * Planner.MINUTE)
+        assertNull(plan(cfg, early, "2026-03-10T06:29").ringNow)
+        assertEquals(RingReason.DEADLINE, plan(cfg, early, "2026-03-10T06:30").ringNow)
+        // Früh geklingelt, erst nach der Deadline geschlummert: volle Schlummerzeit
+        val late = Planner.snoozed(Planner.ringing(AlarmState(), dl, false, t("2026-03-10T06:20")), t("2026-03-10T06:31"), 5 * Planner.MINUTE)
+        assertNull(plan(cfg, late, "2026-03-10T06:32").ringNow)
+    }
+
+    @Test fun `Kontrollwecker folgt auf jeden Klingelzeitpunkt`() {
+        val dl = t("2026-03-10T06:30")
+        assertEquals(dl + 60_000, plan(cfg, AlarmState(), "2026-03-10T01:00").watchdog)
+        assertEquals(dl + 120_000, Planner.plan(cfg, Planner.ringing(AlarmState(), dl, false, dl), dl + 60_000, berlin).watchdog)
+        assertNull(plan(cfg.copy(enabled = false), AlarmState(), "2026-03-10T01:00").watchdog)
+    }
+
+    @Test fun `Prozessabbruch beim Klingeln setzt fort`() {
+        val dl = t("2026-03-10T06:30")
+        val s = plan(cfg, Planner.ringing(AlarmState(), dl, false, dl), "2026-03-10T06:32")
+        assertEquals(RingReason.RESUMED, s.ringNow); assertEquals(dl, s.ringDeadline)
+    }
+
+    @Test fun `einmaliger Wecker schaltet sich nach dem Klingeln ab`() {
+        val once = cfg.copy(days = 0); val dl = t("2026-03-10T06:30")
+        val (c, s) = Planner.dismissed(once, Planner.ringing(AlarmState(), dl, false, dl), dl + 1000)
+        assertFalse(c.enabled); assertEquals(Schedule(), Planner.plan(c, s, dl + 1000, berlin))
+    }
+
+    @Test fun `Abschalten waehrend des Klingelns beendet es, Test laeuft weiter`() {
+        val r = Planner.ringing(AlarmState(), 5, false, 5)
+        assertEquals(Phase.IDLE, Planner.edited(cfg, cfg.copy(enabled = false), r, 6).phase)
+        assertEquals(Phase.RINGING, Planner.edited(cfg, cfg.copy(enabled = false), r.copy(activeIsTest = true), 6).phase)
+        assertEquals(Phase.RINGING, Planner.edited(cfg, cfg.copy(minute = 31), r, 6).phase)
+    }
+
+    @Test fun `Messung startet automatisch vor dem Fenster`() {
+        val evening = plan(cfg, AlarmState(), "2026-03-09T22:00")
+        assertNull(evening.track); assertEquals(t("2026-03-10T04:30"), evening.trackStart)
+        val night = plan(cfg, AlarmState(), "2026-03-10T04:30")
+        assertEquals(t("2026-03-10T06:00"), night.track!!.windowStart); assertNull(night.trackStart)
+    }
+
+    @Test fun `Nacht starten misst sofort, ohne Fenster nur dann`() {
+        val dl = t("2026-03-10T06:30")
+        assertNotNull(plan(cfg, AlarmState(nightForDeadline = dl), "2026-03-09T22:00").track)
+        val noWindow = cfg.copy(windowMinutes = 0)
+        assertNull(plan(noWindow, AlarmState(), "2026-03-10T05:00").track)
+        assertNotNull(plan(noWindow, AlarmState(nightForDeadline = dl), "2026-03-10T05:00").track)
+    }
+
+    @Test fun `Schnelltest laesst den echten Wecker unberuehrt`() {
+        val now = t("2026-03-09T22:00")
+        val st = AlarmState(test = TestPlan(now, now + 60_000, now + 180_000))
+        val s = Planner.plan(cfg, st, now, berlin)
+        assertEquals(t("2026-03-10T06:30"), s.deadline); assertEquals(now + 180_000, s.testDeadline)
+        assertTrue(s.track!!.isTest)
+        assertEquals(RingReason.DEADLINE, plan(cfg, AlarmState(), "2026-03-10T06:30").ringNow)
+        val due = Planner.plan(cfg, st, now + 180_000, berlin)
+        assertEquals(RingReason.TEST, due.ringNow)
+        val (c, off) = Planner.dismissed(cfg, Planner.ringing(st, now + 180_000, true, now + 180_000), now + 181_000)
+        assertNull(off.test); assertEquals(st.handledUntil, off.handledUntil); assertTrue(c.enabled)
+    }
+
+    @Test fun `Einstellung uebersteht Speichern und Muell`() {
+        val c = AlarmConfig(true, 23, 59, 5, 45, Sensitivity.HIGH, false, true, 99)
+        assertEquals(c, AlarmConfig.decode(c.encode()))
+        assertEquals(AlarmConfig(), AlarmConfig.decode(null))
+        assertEquals(AlarmConfig(), AlarmConfig.decode("hour=99;minute=x;days=-1;foo;=;neu=1"))
+        assertTrue(cfg.copy(days = 0).toggled(DayOfWeek.SUNDAY).ringsOn(DayOfWeek.SUNDAY))
+    }
+}

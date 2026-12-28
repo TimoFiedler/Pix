@@ -1,0 +1,15 @@
+.gradle/
+build/
+local.properties
+.idea/
+*.iml
+.kotlin/
+captures/
+# Signierung: niemals committen
+*.jks
+*.keystore
+*.p12
+*.pfx
+*passwort*.txt
+keystore.properties
+signing.properties

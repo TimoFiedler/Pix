@@ -1,0 +1,27 @@
+package io.github.timofiedler.sleepalarm
+
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.os.Process
+import io.github.timofiedler.sleepalarm.alarm.AlarmEngine
+import java.time.LocalDateTime
+
+/** Fernsteuerung für scripts/e2e.sh. Nur im Build-Typ "e2e" enthalten, nie im Release. */
+class E2eReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        when (intent.getStringExtra("cmd")) {
+            // Weckzeit hat Minutenauflösung: nächste volle Minute, die mindestens "min" Sekunden entfernt ist.
+            "alarm" -> {
+                val t = LocalDateTime.now().plusSeconds(intent.getIntExtra("min", 30) + 60L)
+                AlarmEngine.updateConfig(context) { it.copy(enabled = true, hour = t.hour, minute = t.minute, days = 127) }
+            }
+            "off" -> AlarmEngine.updateConfig(context) { it.copy(enabled = false) }
+            "test" -> AlarmEngine.startTest(context, intent.getIntExtra("window", 60) * 1000L, intent.getIntExtra("deadline", 180) * 1000L)
+            "cancel-test" -> AlarmEngine.cancelTest(context)
+            "dismiss" -> AlarmEngine.dismiss(context)
+            "snooze" -> AlarmEngine.snooze(context)
+            "kill" -> Process.killProcess(Process.myPid())
+        }
+    }
+}
