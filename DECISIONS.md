@@ -25,4 +25,5 @@
 | Releases | v0.1.0 enthält alle fünf Punkte statt nur den Wecker | Sie wurden gleichzeitig fertig; veröffentlichen lässt sich ohnehin erst mit deinem Klick. |
 | Weckbildschirm | Berechtigung „Über anderen Apps einblenden", per ADB erteilt | Android blockiert sonst den Start aus dem Hintergrund; die Vollbild-Benachrichtigung allein öffnete sich im Emulator nicht. |
 | Display einschalten | Veraltete, aber wirksame Bildschirm-Wake-Lock-Funktion | Der Weckbildschirm soll ohne Berührung sichtbar sein. |
+| Abhängigkeiten | Googles Spiegel von Maven Central zuerst | Maven Central drosselte einen CI-Lauf (HTTP 429). |
 | Lizenz | keine gewählt | Deine Entscheidung; ohne Lizenz gilt „alle Rechte vorbehalten". |
