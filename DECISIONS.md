@@ -1,0 +1,24 @@
+# Entscheidungen
+
+| Thema | Entscheidung | Grund |
+|---|---|---|
+| **Ausgangslage** | Funktionsumfang aus dem Nachtauftrag abgeleitet | Die „früheren Anweisungen" mit den Phasen 1 bis 6 lagen dieser Sitzung nicht vor. Bitte abgleichen. |
+| Branch | `claude/pensive-mccarthy-ml41qy`, Projekt im Wurzelordner | Repo war leer. Die Cloud-Umgebung erlaubt nur diesen Branch. Er wurde dadurch Standard-Branch; ein PR ist mangels Ziel-Branch nicht möglich. |
+| Verlässlichkeit | Weckzeit liegt immer als `setAlarmClock` beim System, unabhängig von Messung und Handy | Übersteht Doze und Prozessende. Fällt die Messung aus, fehlt nur das frühe Wecken. |
+| Kontrollwecker | Zweiter Systemwecker 60 s nach jedem Klingelzeitpunkt | Fängt Abstürze beim oder während des Klingelns ab. |
+| Verpasst | Wird bis 60 min nachgeholt | Neustart über die Weckzeit hinweg, leerer Akku. |
+| Schlummern | 5 min; vor der spätesten Weckzeit endet es spätestens an ihr | „Spätestens" soll wirklich gelten. |
+| Ausschalten | Eine Sekunde halten | Schlaftrunkenes Tippen reicht nicht. |
+| Niemand reagiert | 10 min klingeln, 5 min Pause, nach einer Stunde Ende | Akku schonen, trotzdem mehrere Versuche. |
+| Ton | Eigener Klang in der App, nach 20 s Vibration | System-Klingeltöne sind vor der ersten Entsperrung nicht lesbar. |
+| Direct Boot | Zustand im gerätegeschützten Speicher | Klingelt nach nächtlichem Neustart vor der PIN-Eingabe. |
+| Messung | Beschleunigungssensor direkt statt Health Services | Funktioniert ohne Berechtigung und ohne Hersteller-Schlafmodell. |
+| Messbeginn | „Gute Nacht" oder automatisch 90 min vor dem Fenster | Vergesslich sein darf nichts kosten; weniger Akku. |
+| Puls | 45 s alle 5 min (im Fenster alle 2 min), standardmäßig aus | Optischer Sensor braucht viel Strom. Puls allein weckt nie. |
+| Handy | Reine Zugabe, zeigt nur von der Uhr bestätigte Zeiten als gültig | Kein Irrtum, wenn die Verbindung fehlt. |
+| Konflikt Uhr/Handy | Neueste Änderung gewinnt | Einfach und nachvollziehbar. |
+| targetSdk 35 | nicht 36 | Mit 36 ändern sich die Pulsberechtigungen; unnötiges Risiko. |
+| Emulator | Läuft in GitHub Actions | In der Cloud-Umgebung gibt es kein KVM. |
+| Testbuild `e2e` | Release-Code mit R8 plus Fernsteuerung | Getestet wird der optimierte Code, das Release enthält die Fernsteuerung nicht. |
+| Signierung | Vorerst lokal, danach per Secrets in Actions | Der Zugang dieser Sitzung darf keine GitHub-Secrets anlegen. Der Tag-Lauf prüft Signatur, Version und Inhalt. |
+| Lizenz | keine gewählt | Deine Entscheidung; ohne Lizenz gilt „alle Rechte vorbehalten". |
