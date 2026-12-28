@@ -43,6 +43,7 @@ import io.github.timofiedler.sleepalarm.core.AlarmConfig
 import io.github.timofiedler.sleepalarm.core.AlarmState
 import io.github.timofiedler.sleepalarm.core.Phase
 import io.github.timofiedler.sleepalarm.core.Schedule
+import io.github.timofiedler.sleepalarm.core.Sensitivity
 import java.time.DayOfWeek
 import kotlinx.coroutines.delay
 
@@ -106,12 +107,31 @@ private fun MainScreen(ui: UiState, actions: UiActions, openTime: () -> Unit, op
         item { Header(ui, now) }
         items(ui.problems.size) { i -> Action(ui.problems[i].text, "Antippen zum Beheben", Color(0xFF6B4A12)) { actions.fix(ui.problems[i]) } }
         item { Toggle("Wecker", c.enabled) { on -> actions.change { it.copy(enabled = on) } } }
+        if (ui.schedule.deadline != null && !ui.testRunning) item {
+            val manual = ui.state.nightForDeadline == ui.schedule.deadline
+            when {
+                manual -> Action("Messung beenden", "Schlaf wird gemessen", Color(0xFF1E5236), actions.stopNight)
+                ui.schedule.track == null -> Action("Gute Nacht", "Messung jetzt starten", Color(0xFF1E5236), actions.startNight)
+            }
+        }
         item { Action("Weckzeit", "spätestens %02d:%02d".format(c.hour, c.minute), Night, openTime) }
         item { Action("Tage", daysText(c), onClick = openDays) }
+        item {
+            val i = AlarmConfig.WINDOWS.indexOf(c.windowMinutes)
+            Action("Früh wecken", if (c.windowMinutes == 0) "aus" else "bis ${c.windowMinutes} min vorher") {
+                actions.change { it.copy(windowMinutes = AlarmConfig.WINDOWS[(i + 1) % AlarmConfig.WINDOWS.size]) }
+            }
+        }
+        if (c.windowMinutes > 0) item {
+            Action("Empfindlichkeit", listOf("niedrig", "mittel", "hoch")[c.sensitivity.ordinal]) {
+                actions.change { it.copy(sensitivity = Sensitivity.entries[(it.sensitivity.ordinal + 1) % 3]) }
+            }
+        }
+        if (c.windowMinutes > 0) item { Toggle("Puls messen", c.heartRate) { on -> actions.change { it.copy(heartRate = on) } } }
         item { Toggle("Ton nach 20 s", c.sound) { on -> actions.change { it.copy(sound = on) } } }
         item {
             val test = ui.state.test
-            if (test == null) Action("Schnelltest", "klingelt in 3 min") { actions.startTest() }
+            if (test == null) Action("Schnelltest", "3 min, Bewegung weckt nach 1 min") { actions.startTest() }
             else Action("Test abbrechen", "klingelt in ${((test.deadline - now) / 1000).coerceAtLeast(0)} s", Color(0xFF6B4A12)) { actions.cancelTest() }
         }
     }

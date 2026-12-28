@@ -13,6 +13,12 @@
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SYSTEM_EXEMPTED" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_HEALTH" />
+    <!-- Puls, nur wenn eingeschaltet. Ab Android 16 gelten für targetSdk 35 weiterhin diese Namen. -->
+    <uses-permission android:name="android.permission.BODY_SENSORS" />
+    <uses-permission android:name="android.permission.BODY_SENSORS_BACKGROUND" />
+    <!-- Normale Berechtigung ohne Abfrage; Voraussetzung für den Diensttyp "health". -->
+    <uses-permission android:name="android.permission.HIGH_SAMPLING_RATE_SENSORS" />
 
     <!-- directBootAware: klingelt auch nach einem nächtlichen Neustart, bevor die PIN eingegeben wurde. -->
     <application
@@ -53,9 +59,21 @@
             android:exported="false"
             android:foregroundServiceType="systemExempted" />
 
-        <receiver android:name=".alarm.AlarmReceiver" android:directBootAware="true" android:exported="false" />
+        <service
+            android:name=".night.TrackingService"
+            android:directBootAware="true"
+            android:exported="false"
+            android:foregroundServiceType="health" />
 
-        <receiver android:name=".alarm.SystemReceiver" android:directBootAware="true" android:exported="true">
+        <receiver
+            android:name=".alarm.AlarmReceiver"
+            android:directBootAware="true"
+            android:exported="false" />
+
+        <receiver
+            android:name=".alarm.SystemReceiver"
+            android:directBootAware="true"
+            android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED" />
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
@@ -65,5 +83,15 @@
                 <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
             </intent-filter>
         </receiver>
+
+        <!-- Von den Play-Diensten aufgerufen; andere Apps erreichen den Dienst nicht (Prüfung in WearableListenerService). -->
+        <service
+            android:name=".sync.ConfigListenerService"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.google.android.gms.wearable.DATA_CHANGED" />
+                <data android:host="*" android:path="/config" android:scheme="wear" />
+            </intent-filter>
+        </service>
     </application>
 </manifest>

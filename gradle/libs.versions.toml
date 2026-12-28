@@ -19,6 +19,7 @@ compose-ui-test-manifest = { module = "androidx.compose.ui:ui-test-manifest" }
 wear-compose-material = { module = "androidx.wear.compose:compose-material", version.ref = "wearCompose" }
 wear-compose-foundation = { module = "androidx.wear.compose:compose-foundation", version.ref = "wearCompose" }
 play-wearable = { module = "com.google.android.gms:play-services-wearable", version.ref = "playWearable" }
+androidx-fragment = { module = "androidx.fragment:fragment", version = "1.8.9" }
 junit = { module = "junit:junit", version = "4.13.2" }
 robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }
 androidx-test-core = { module = "androidx.test:core-ktx", version = "1.7.0" }

@@ -21,6 +21,13 @@ wait_log() {
 }
 no_log() { ! logs | grep -qE "$1" || { say "UNERWARTET: $1"; return 1; }; }
 
+boot_id() { timeout 5 adb shell cat /proc/sys/kernel/random/boot_id 2>/dev/null | tr -d '\r'; }
+# Startet neu und wartet, bis wirklich ein neuer Bootvorgang fertig ist.
+reboot_device() {
+  local old id end; old=$(boot_id); adb reboot; end=$((SECONDS + 120))
+  while ((SECONDS < end)); do sleep 2; id=$(boot_id); [ -n "$id" ] && [ "$id" != "$old" ] && { wait_boot; return; }; done
+  say "Neustart nicht erkannt"; return 1
+}
 wait_boot() {
   adb wait-for-device
   local end=$((SECONDS + 240))
@@ -86,7 +93,7 @@ t_doze() { # Tiefer Ruhezustand
 }
 
 t_reboot() { # Neustart vor der Weckzeit
-  cmd alarm --ei min 120; sleep 2; clear_log; adb reboot; sleep 5; wait_boot || return 1
+  cmd alarm --ei min 120; sleep 2; clear_log; reboot_device || return 1
   wait_log "EVALUATE .*deadline=[0-9]+" 60 || return 1
   no_log "RING_START" || return 1
   wait_log "RING_START reason=DEADLINE" 180 || return 1; sleep 2; check_ringing
@@ -97,13 +104,13 @@ t_missed() { # Weckzeit liegt während des Neustarts: wird nachgeholt
   local dl now; dl=$(logs | grep -oE "deadline=[0-9]+" | tail -1 | grep -oE "[0-9]+")
   now=$(adb shell date +%s%3N | tr -d '\r'); local left=$(((dl - now) / 1000)); say "noch $left s"
   ((left > 6)) && sleep $((left - 5))
-  adb reboot; sleep 5; wait_boot || return 1
+  reboot_device || return 1
   wait_log "RING_START reason=(MISSED|DEADLINE)" 60 || return 1; sleep 2; check_ringing
 }
 
 t_locked_reboot() { # Neustart mit PIN-Sperre: klingelt vor der ersten Entsperrung
   adb shell locksettings set-pin 1234 || return 1
-  cmd alarm --ei min 120; sleep 2; adb reboot; sleep 5; wait_boot || return 1
+  cmd alarm --ei min 120; sleep 2; reboot_device || return 1
   local st; st=$(adb shell dumpsys user | grep -m1 -oE "RUNNING_(LOCKED|UNLOCKED)"); say "Nutzer: $st"
   local rc=0
   [ "$st" = RUNNING_LOCKED ] || { say "nicht gesperrt, Test nicht aussagekräftig"; rc=1; }
@@ -118,6 +125,44 @@ t_quicktest() { # Schnelltest ohne Bewegung: klingelt an der Deadline, echter We
   wait_log "EVALUATE cause=test-start .*deadline=[0-9]+ test=[0-9]+" 5 || return 1
   wait_log "RING_START reason=TEST" 50 || return 1; sleep 2; check_ringing || return 1
   cmd dismiss; wait_log "EVALUATE cause=dismiss phase=IDLE deadline=[0-9]+ test=null" 5
+}
+
+# Bewegung über die virtuellen Sensoren: ruhig liegen bzw. Handgelenk drehen
+still() { adb emu sensor set acceleration 0:0:9.81 >/dev/null; }
+shake() { for v in 9:2:1 0:9:3 -9:0:2 1:-9:4 9:2:1; do adb emu sensor set acceleration $v >/dev/null; sleep 0.7; done; still; }
+fgs() { adb shell dumpsys activity services $PKG | grep -A40 "$1" | grep -q "isForeground=true"; }
+
+t_motion() { # Schnelltest mit Bewegung: vor dem Fenster ignoriert, im Fenster früh geweckt
+  still; cmd test --ei window 25 --ei deadline 120
+  wait_log "TRACK_START .*test=true" 10 || return 1; fgs TrackingService || { say "Messdienst nicht im Vordergrund"; return 1; }
+  wait_log "EPOCH" 15 || return 1; shake
+  sleep 4; no_log "RING_START" || return 1
+  sleep 18; shake
+  wait_log "SMART reason=test-move" 15 || return 1; wait_log "RING_START reason=SMART" 5 || return 1
+  sleep 2; check_ringing || return 1
+  no_log "RING_START reason=TEST" || return 1
+  cmd dismiss; wait_log "TRACK_STOP" 5 && wait_log "EVALUATE cause=dismiss phase=IDLE deadline=null test=null" 5
+}
+
+t_pulse() { # Pulsmessung im Messdienst (Schnelltest mit virtuellem Sensor)
+  adb shell pm grant $PKG android.permission.BODY_SENSORS
+  adb shell pm grant $PKG android.permission.BODY_SENSORS_BACKGROUND 2>/dev/null
+  still; adb emu sensor set heart-rate 57; cmd pulse-on; cmd test --ei window 60 --ei deadline 70
+  wait_log "PULSE bpm=57" 45 || { adb emu sensor status | tail -30; return 1; }
+  wait_log "RING_START reason=TEST" 60; local rc=$?; cmd pulse-off; return $rc
+}
+
+t_smart_then_killed() { # Früh geweckt, nicht reagiert, Prozess stirbt: es muss weiterklingeln
+  still; cmd test --ei window 5 --ei deadline 60
+  wait_log "TRACK_START" 10 || return 1; sleep 8; shake
+  wait_log "RING_START reason=SMART" 15 || return 1; clear_log; cmd kill
+  wait_log "RING_START" 75 || return 1; sleep 2; check_ringing
+}
+
+t_night_killed() { # Gemessene Nacht: Messdienst stirbt und kommt wieder, Wecker klingelt trotzdem
+  still; cmd alarm --ei min 60; cmd night; wait_log "TRACK_START .*test=false" 10 || return 1
+  clear_log; cmd kill
+  wait_log "RING_START reason=(DEADLINE|SMART)" 130 || return 1; sleep 2; check_ringing
 }
 
 adb install -r -g "$APK" >/dev/null || { echo "Installation fehlgeschlagen"; exit 1; }

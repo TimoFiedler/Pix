@@ -1,6 +1,8 @@
 <resources>
     <string name="app_name">Sleep Alarm</string>
     <string name="channel_ring">Wecker</string>
+    <string name="channel_night">Schlafmessung</string>
+    <string name="night_running">Schlaf wird gemessen</string>
     <string name="wake_up">Aufwachen!</string>
     <string name="snooze">Schlummern</string>
     <string name="stop">Aus</string>

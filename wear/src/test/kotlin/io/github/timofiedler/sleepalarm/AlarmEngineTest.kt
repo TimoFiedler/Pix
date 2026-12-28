@@ -9,6 +9,7 @@ import io.github.timofiedler.sleepalarm.alarm.RingService
 import io.github.timofiedler.sleepalarm.alarm.Store
 import io.github.timofiedler.sleepalarm.alarm.SystemReceiver
 import io.github.timofiedler.sleepalarm.core.Phase
+import io.github.timofiedler.sleepalarm.night.TrackingService
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -53,7 +54,9 @@ class AlarmEngineTest {
         val deadline = AlarmEngine.preview(app).deadline!!
         AlarmEngine.smartRing(app, deadline, false)
         assertEquals(Phase.RINGING, Store(app).state.phase)
-        assertEquals(RingService::class.java.name, shadowOf(app).nextStartedService.component!!.className)
+        val started = generateSequence { shadowOf(app).nextStartedService }.map { it.component!!.className }.toList()
+        assertTrue("Messung vor dem Klingeln: $started", TrackingService::class.java.name == started.first())
+        assertTrue("Klingeldienst: $started", RingService::class.java.name in started)
         assertTrue(alarms.any { it.triggerAtMs == deadline })
         AlarmEngine.dismiss(app)
         assertEquals(Phase.IDLE, Store(app).state.phase)

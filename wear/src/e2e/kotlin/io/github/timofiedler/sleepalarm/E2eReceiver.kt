@@ -19,6 +19,9 @@ class E2eReceiver : BroadcastReceiver() {
             "off" -> AlarmEngine.updateConfig(context) { it.copy(enabled = false) }
             "test" -> AlarmEngine.startTest(context, intent.getIntExtra("window", 60) * 1000L, intent.getIntExtra("deadline", 180) * 1000L)
             "cancel-test" -> AlarmEngine.cancelTest(context)
+            "pulse-on" -> AlarmEngine.updateConfig(context) { it.copy(heartRate = true) }
+            "pulse-off" -> AlarmEngine.updateConfig(context) { it.copy(heartRate = false) }
+            "night" -> AlarmEngine.startNight(context)
             "dismiss" -> AlarmEngine.dismiss(context)
             "snooze" -> AlarmEngine.snooze(context)
             "kill" -> Process.killProcess(Process.myPid())

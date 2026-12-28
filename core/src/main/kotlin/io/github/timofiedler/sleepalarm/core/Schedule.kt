@@ -37,6 +37,7 @@ data class Schedule(
     val snooze: Long? = null,
     /** Kontrollwecker: prüft kurz nach jedem Klingelzeitpunkt, ob wirklich geklingelt wird. */
     val watchdog: Long? = null,
+    /** Nächster Zeitpunkt für die Messung: Beginn, oder Umschalten am Anfang des Weckfensters. */
     val trackStart: Long? = null,
     val ringNow: RingReason? = null,
     /** Deadline, zu der [ringNow] gehört. */
@@ -117,7 +118,10 @@ object Planner {
             val trackStart = if (manual) now else windowStart - BASELINE
             // Ohne Weckfenster nur messen, wenn ausdrücklich gewünscht.
             if (manual || config.windowMinutes > 0) {
-                s = if (now >= trackStart) s.copy(track = NightPlan(trackStart, windowStart, regular, false))
+                s = if (now >= trackStart) s.copy(
+                    track = NightPlan(trackStart, windowStart, regular, false),
+                    trackStart = windowStart.takeIf { it > now },
+                )
                 else s.copy(trackStart = trackStart)
             }
         }

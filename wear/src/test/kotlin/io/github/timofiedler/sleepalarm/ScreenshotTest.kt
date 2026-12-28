@@ -42,7 +42,7 @@ class ScreenshotTest {
     private val config = AlarmConfig(enabled = true)
     private val ui = UiState(config, schedule = Schedule(deadline = System.currentTimeMillis() + 8 * 3_600_000L))
     private var changed: AlarmConfig? = null
-    private val actions = UiActions({ changed = it(config) }, {}, {}, {})
+    private val actions = UiActions({ changed = it(config) }, {}, {}, {}, {}, {})
 
     @Test fun `Hauptbildschirm`() { show { MainApp(ui, actions) }; save("main") }
 

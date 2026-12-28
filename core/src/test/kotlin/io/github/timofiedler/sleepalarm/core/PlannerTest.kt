@@ -131,7 +131,9 @@ class PlannerTest {
         val evening = plan(cfg, AlarmState(), "2026-03-09T22:00")
         assertNull(evening.track); assertEquals(t("2026-03-10T04:30"), evening.trackStart)
         val night = plan(cfg, AlarmState(), "2026-03-10T04:30")
-        assertEquals(t("2026-03-10T06:00"), night.track!!.windowStart); assertNull(night.trackStart)
+        assertEquals(t("2026-03-10T06:00"), night.track!!.windowStart)
+        assertEquals("Umschalten zum Fensterbeginn", t("2026-03-10T06:00"), night.trackStart)
+        assertNull(plan(cfg, AlarmState(), "2026-03-10T06:10").trackStart)
     }
 
     @Test fun `Nacht starten misst sofort, ohne Fenster nur dann`() {
@@ -161,5 +163,13 @@ class PlannerTest {
         assertEquals(AlarmConfig(), AlarmConfig.decode(null))
         assertEquals(AlarmConfig(), AlarmConfig.decode("hour=99;minute=x;days=-1;foo;=;neu=1"))
         assertTrue(cfg.copy(days = 0).toggled(DayOfWeek.SUNDAY).ringsOn(DayOfWeek.SUNDAY))
+    }
+}
+
+class SyncTest {
+    @Test fun `neuere Einstellung gewinnt, auch bei falsch gehender Uhr`() {
+        val watch = AlarmConfig(updatedAt = 1000)
+        assertFalse(Sync.accepts(watch, AlarmConfig(updatedAt = 1000)))
+        assertTrue(Sync.accepts(watch, AlarmConfig(updatedAt = Sync.stamp(watch, 10))))
     }
 }

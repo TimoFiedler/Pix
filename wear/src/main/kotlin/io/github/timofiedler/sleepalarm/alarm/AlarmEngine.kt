@@ -13,6 +13,9 @@ import io.github.timofiedler.sleepalarm.core.RingReason
 import io.github.timofiedler.sleepalarm.core.Schedule
 import io.github.timofiedler.sleepalarm.core.TestPlan
 import io.github.timofiedler.sleepalarm.log
+import io.github.timofiedler.sleepalarm.night.NightStore
+import io.github.timofiedler.sleepalarm.night.TrackingService
+import io.github.timofiedler.sleepalarm.sync.WearSync
 import io.github.timofiedler.sleepalarm.ui.MainActivity
 import java.time.ZoneId
 import java.util.concurrent.CopyOnWriteArraySet
@@ -42,6 +45,8 @@ object AlarmEngine {
         arm(context, s)
         log("EVALUATE cause=$cause phase=${store.state.phase} deadline=${s.deadline} test=${s.testDeadline} snooze=${s.snooze} watchdog=${s.watchdog} ring=${s.ringNow}")
         s.ringNow?.let { startRinging(context, store, it, s.ringDeadline, s.ringIsTest, now) }
+        TrackingService.sync(context, s.track)
+        WearSync.publishStatus(context, store.config, s.deadline, store.state.phase.name)
         notifyListeners()
     }
 
@@ -51,12 +56,14 @@ object AlarmEngine {
         val store = Store(context)
         if (store.state.phase != Phase.IDLE) return
         startRinging(context, store, RingReason.SMART, deadline, isTest, System.currentTimeMillis())
-        arm(context, preview(context))
-        notifyListeners()
+        evaluate(context, "smart")
     }
 
     private fun startRinging(c: Context, store: Store, reason: RingReason, deadline: Long, isTest: Boolean, now: Long) {
-        if (reason != RingReason.RESUMED) store.save(store.config, Planner.ringing(store.state, deadline, isTest, now))
+        if (reason != RingReason.RESUMED) {
+            store.save(store.config, Planner.ringing(store.state, deadline, isTest, now))
+            NightStore(c).event(deadline, "ring $reason")
+        }
         RingService.start(c, reason)
     }
 
@@ -67,8 +74,10 @@ object AlarmEngine {
         val (c, s) = Planner.dismissed(store.config, before, System.currentTimeMillis())
         store.save(c, s)
         log("DISMISS cause=$cause deadline=${before.activeDeadline}")
+        NightStore(context).event(before.activeDeadline, "dismiss $cause")
         RingService.stop(context)
         evaluate(context, "dismiss")
+        if (!before.activeIsTest) WearSync.publishNight(context, before.activeDeadline)
     }
 
     @Synchronized
@@ -78,6 +87,7 @@ object AlarmEngine {
         if (store.state.phase == Phase.IDLE) return
         store.save(store.config, Planner.snoozed(store.state, now, SNOOZE_MS))
         log("SNOOZE cause=$cause until=${now + SNOOZE_MS}")
+        NightStore(context).event(store.state.activeDeadline, "snooze $cause")
         RingService.stop(context)
         evaluate(context, "snooze")
     }
@@ -106,6 +116,14 @@ object AlarmEngine {
         val now = System.currentTimeMillis()
         updateState(context, "test-start") { it.copy(test = TestPlan(now, now + windowMs, now + deadlineMs)) }
     }
+
+    /** Messung sofort beginnen statt erst kurz vor dem Weckfenster. */
+    fun startNight(context: Context) {
+        val deadline = preview(context).deadline ?: return
+        updateState(context, "night-start") { it.copy(nightForDeadline = deadline) }
+    }
+
+    fun stopNight(context: Context) = updateState(context, "night-stop") { it.copy(nightForDeadline = 0) }
 
     fun cancelTest(context: Context) = updateState(context, "test-cancel") { it.copy(test = null) }
 

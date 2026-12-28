@@ -34,9 +34,16 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         load()
         val actions = UiActions(
-            change = { f -> AlarmEngine.updateConfig(this, f); askNotifications() },
+            change = { f ->
+                val before = ui.config
+                AlarmEngine.updateConfig(this, f)
+                if (!before.heartRate && Store(this).config.heartRate && !has(Manifest.permission.BODY_SENSORS)) fix(Problem.PULSE)
+                else askNotifications()
+            },
             startTest = { AlarmEngine.startTest(this); askNotifications() },
             cancelTest = { AlarmEngine.cancelTest(this) },
+            startNight = { AlarmEngine.startNight(this); askNotifications() },
+            stopNight = { AlarmEngine.stopNight(this) },
             fix = ::fix,
         )
         setContent { MainApp(ui, actions) }
@@ -61,6 +68,10 @@ class MainActivity : ComponentActivity() {
         if (!nm.areNotificationsEnabled()) add(Problem.NOTIFICATIONS)
         if (Build.VERSION.SDK_INT >= 34 && !nm.canUseFullScreenIntent()) add(Problem.FULL_SCREEN)
         if (!AlarmEngine.canScheduleExact(this@MainActivity)) add(Problem.EXACT)
+        if (Store(this@MainActivity).config.heartRate) {
+            if (!has(Manifest.permission.BODY_SENSORS)) add(Problem.PULSE)
+            else if (Build.VERSION.SDK_INT >= 33 && !has(Manifest.permission.BODY_SENSORS_BACKGROUND)) add(Problem.PULSE_BACKGROUND)
+        }
     }
 
     private fun askNotifications() {
@@ -79,6 +90,9 @@ class MainActivity : ComponentActivity() {
                 else open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkg))
             Problem.FULL_SCREEN ->
                 if (Build.VERSION.SDK_INT >= 34) open(Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, pkg))
+            Problem.PULSE -> permission.launch(Manifest.permission.BODY_SENSORS)
+            Problem.PULSE_BACKGROUND ->
+                if (Build.VERSION.SDK_INT >= 33) permission.launch(Manifest.permission.BODY_SENSORS_BACKGROUND)
             Problem.EXACT ->
                 if (Build.VERSION.SDK_INT >= 31) open(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, pkg))
         }
@@ -93,11 +107,15 @@ enum class Problem(val text: String) {
     NOTIFICATIONS("Benachrichtigungen erlauben"),
     FULL_SCREEN("Vollbild-Wecker erlauben"),
     EXACT("Exakte Wecker erlauben"),
+    PULSE("Körpersensoren erlauben"),
+    PULSE_BACKGROUND("Puls immer erlauben"),
 }
 
 class UiActions(
     val change: ((AlarmConfig) -> AlarmConfig) -> Unit,
     val startTest: () -> Unit,
     val cancelTest: () -> Unit,
+    val startNight: () -> Unit,
+    val stopNight: () -> Unit,
     val fix: (Problem) -> Unit,
 )

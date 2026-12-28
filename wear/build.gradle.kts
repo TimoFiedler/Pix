@@ -46,6 +46,9 @@ dependencies {
     implementation(libs.androidx.activity.compose)
     implementation(libs.wear.compose.material)
     implementation(libs.wear.compose.foundation)
+    implementation(libs.play.wearable)
+    // Hebt die veraltete Version aus den Play-Diensten an; nötig für Berechtigungsabfragen.
+    constraints { implementation(libs.androidx.fragment) }
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)
     testImplementation(libs.androidx.test.core)

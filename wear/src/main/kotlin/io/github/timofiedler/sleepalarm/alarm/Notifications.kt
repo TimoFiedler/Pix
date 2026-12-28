@@ -8,11 +8,14 @@ import android.content.Context
 import android.content.Intent
 import androidx.core.app.NotificationCompat
 import io.github.timofiedler.sleepalarm.R
+import io.github.timofiedler.sleepalarm.ui.MainActivity
 import io.github.timofiedler.sleepalarm.ui.RingActivity
 
 object Notifications {
     const val RING_ID = 1
+    const val NIGHT_ID = 2
     private const val RING_CHANNEL = "ring"
+    private const val NIGHT_CHANNEL = "night"
 
     fun createChannels(c: Context) {
         val ring = NotificationChannel(RING_CHANNEL, c.getString(R.string.channel_ring), NotificationManager.IMPORTANCE_HIGH)
@@ -20,8 +23,16 @@ object Notifications {
         ring.setSound(null, null)
         ring.enableVibration(false)
         ring.lockscreenVisibility = Notification.VISIBILITY_PUBLIC
-        c.getSystemService(NotificationManager::class.java).createNotificationChannel(ring)
+        val night = NotificationChannel(NIGHT_CHANNEL, c.getString(R.string.channel_night), NotificationManager.IMPORTANCE_LOW)
+        c.getSystemService(NotificationManager::class.java).createNotificationChannels(listOf(ring, night))
     }
+
+    fun night(c: Context): Notification = NotificationCompat.Builder(c, NIGHT_CHANNEL)
+        .setSmallIcon(R.drawable.ic_alarm)
+        .setContentTitle(c.getString(R.string.night_running))
+        .setOngoing(true)
+        .setContentIntent(PendingIntent.getActivity(c, 4, Intent(c, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
+        .build()
 
     fun ringActivityIntent(c: Context): Intent = Intent(c, RingActivity::class.java)
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_USER_ACTION)
