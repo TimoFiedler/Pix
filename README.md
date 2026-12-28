@@ -1,6 +1,12 @@
-# Sleep Alarm
+# Pix
 
-Wecker für Wear-OS-Uhren, der spätestens zur eingestellten Zeit klingelt und auf Wunsch etwas früher, sobald er leichten Schlaf erkennt. Eine Handy-App zeigt die Nächte und stellt den Wecker.
+Wecker für Wear-OS-Uhren im Pixel-Stil. Er klingelt spätestens zur eingestellten Zeit und auf Wunsch etwas früher, sobald er leichten Schlaf erkennt. Die Handy-App zeigt deine Nächte und stellt den Wecker.
+
+![Pix auf der Uhr: Startseite, Weckbildschirm, Morgenansicht, Kachel](docs/bilder/uhr.png)
+
+![Pix auf dem Handy: Wecker, Schlafübersicht, Nacht, Uhr](docs/bilder/handy.png)
+
+<sub>Bilder aus den Tests mit erfundenen Beispieldaten.</sub>
 
 > **Vorabversion.** Bisher nur mit Unit-Tests und im Emulator geprüft, nicht auf einer echten Uhr. Stelle dir in den ersten Nächten einen zweiten Wecker.
 
@@ -30,24 +36,30 @@ Prüfsummen vergleichen: `sha256sum -c SHA256SUMS.txt`
 
 ## Bedienung
 
-| Auf der Uhr | Wirkung |
-|---|---|
-| **Weckzeit** | Späteste Weckzeit. Sie gilt immer. |
-| **Tage** | Ohne ausgewählten Tag klingelt der Wecker einmal. |
-| **Gute Nacht** | Startet die Messung sofort. Sonst beginnt sie von selbst 90 min vor dem Weckfenster. |
-| **Früh wecken** | Wie viele Minuten vorher bei leichtem Schlaf geweckt werden darf |
-| **Empfindlichkeit** | Wie wenig Bewegung zum frühen Wecken reicht |
-| **Puls messen** | Zusätzliches Zeichen für leichten Schlaf; braucht „Körpersensoren", am besten „Immer zulassen" |
-| **Schnelltest** | Komplette Nacht in 3 Minuten: Nach 1 Minute weckt eine Bewegung, sonst klingelt es am Ende. Der echte Wecker bleibt gestellt. |
+**Auf der Uhr**
 
-Beim Klingeln: **Schlummern** antippen (5 min), **Aus** eine Sekunde halten. Reagiert niemand, klingelt es 10 Minuten, pausiert 5 und beginnt neu, bis eine Stunde nach der Weckzeit.
+| | |
+|---|---|
+| **Große Uhrzeit** | Späteste Weckzeit, antippen zum Stellen. Sie gilt immer. |
+| **Gute Nacht** | Startet die Messung sofort. Sonst beginnt sie von selbst 90 min vor dem Weckfenster. |
+| **Letzte Nacht** | Verlauf, ruhige Zeit, Bewegungen, Puls |
+| **Einstellungen** | Tage, früh wecken, Empfindlichkeit, Vibration (spielt beim Antippen eine Probe), Ton, Schlafziel, Schlafenszeit-Erinnerung, Puls, Schnelltest |
+| **Kachel und Komplikation** | Nächster Wecker und „Gute Nacht" neben dem Zifferblatt bzw. darauf. Lange aufs Zifferblatt oder die Kacheln drücken, dann „Pix" hinzufügen. |
+
+**Schnelltest:** eine Nacht in 3 Minuten. Nach 1 Minute weckt eine Bewegung, sonst klingelt es am Ende. Der echte Wecker bleibt gestellt.
+
+**Auf dem Handy:** *Wecker* stellt alles Wichtige und zeigt, ob die Uhr es bestätigt hat. *Schlaf* zeigt letzte Nacht, Woche und Durchschnitte. *Uhr* lässt die Uhr vibrieren und regelt das Klingeln. Dazu gibt es ein Widget für den Startbildschirm.
+
+„Ruhig" heißt: keine nennenswerte Bewegung. Tief- oder Traumschlaf misst Pix nicht.
+
+Beim Klingeln: **5 min** antippen zum Schlummern, **Halten** gedrückt halten zum Ausschalten, bis sich der Ring schließt. Danach fragt Pix, wie du dich fühlst; das hilft später beim Abstimmen. Reagiert niemand, klingelt es 10 Minuten, pausiert 5 und beginnt neu, bis eine Stunde nach der Weckzeit.
 
 ## Wann er nicht klingelt
 - Uhr leer oder ausgeschaltet. Geht sie binnen einer Stunde nach der Weckzeit wieder an, holt sie das Klingeln nach.
 - Nach „Beenden erzwingen" in den App-Einstellungen, bis die App wieder geöffnet wird. Das gibt Android so vor.
 
 ## Technik
-`core` enthält Planung und Erkennung ohne Android (Unit-Tests), `wear` die Uhr-App, `mobile` die Handy-App.
+`core` enthält Planung und Erkennung ohne Android (Unit-Tests), `wear` die Uhr-App, `mobile` die Handy-App, `shared` Schrift, Symbole und Formen für beide.
 
 ```
 ./gradlew :core:test testDebugUnitTest lintRelease   # Tests und Lint
@@ -62,5 +74,7 @@ scripts/e2e.sh <e2e.apk> deadline doze   # Gerätetests, brauchen einen Emulator
 Dafür müssen einmalig die Secrets `SLEEPALARM_KEYSTORE_BASE64` und `SLEEPALARM_KEYSTORE_PASSWORD` angelegt sein ([Einstellungen](https://github.com/TimoFiedler/Pix/settings/secrets/actions)). Alternativ signiert und veröffentlicht `scripts/release-local.sh` vom eigenen Rechner aus.
 
 Weiteres: [Entscheidungen](DECISIONS.md) · [Fortschritt](PROGRESS.md) · [Feinabstimmung](docs/FEINABSTIMMUNG.md)
+
+Schrift: [Google Sans Flex](docs/lizenzen/GoogleSansFlex-OFL.txt) (OFL 1.1). Symbole: [Material Symbols](https://fonts.google.com/icons) (Apache 2.0).
 
 Kein Medizinprodukt. Alle Daten bleiben auf Uhr und Handy; die Apps haben keinen Internetzugriff.

@@ -11,9 +11,9 @@ REPO=${REPO:-TimoFiedler/Pix}; NOTES=docs/releases/$TAG.md; OUT=build/release
 T=$(for m in wear mobile; do [ -d $m ] && echo ":$m:assembleRelease"; done)
 ./gradlew $T
 scripts/sign.sh "$V" "$OUT"
-git tag -a "$TAG" -m "Sleep Alarm $TAG"
+git tag -a "$TAG" -m "Pix $TAG"
 git push origin "$TAG"
-ID=$(jq -n --arg t "$TAG" --rawfile b "$NOTES" '{tag_name:$t,name:("Sleep Alarm "+$t),body:$b,prerelease:true,draft:false}' \
+ID=$(jq -n --arg t "$TAG" --rawfile b "$NOTES" '{tag_name:$t,name:("Pix "+$t),body:$b,prerelease:true,draft:false}' \
   | gh api "repos/$REPO/releases" --input - --jq .id)
 for f in "$OUT"/*.apk "$OUT"/SHA256SUMS.txt; do
   gh api -X POST "https://uploads.github.com/repos/$REPO/releases/$ID/assets?name=$(basename "$f")" \

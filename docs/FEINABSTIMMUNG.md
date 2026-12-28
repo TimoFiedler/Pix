@@ -4,7 +4,7 @@ Die Erkennung läuft mit plausiblen, aber **nicht an echten Nächten geprüften*
 
 ## 1. Daten sammeln
 1. Abends auf der Uhr „Gute Nacht" antippen, damit die ganze Nacht gemessen wird. Sonst beginnt die Messung erst 90 Minuten vor dem Weckfenster.
-2. Morgens kurz notieren: *Datum, Uhrzeit, wach geworden (leicht / mittel / schwer), nachts wach gewesen?*
+2. Morgens nach dem Ausschalten auf der Uhr antippen, wie du dich fühlst (müde / okay / fit). Das landet als `mood` in den Daten.
 3. Export: in der Handy-App die Nacht öffnen → „Als CSV teilen".
 
 Dateiformat (eine Zeile je Ereignis, Zeiten in Millisekunden seit 1970):

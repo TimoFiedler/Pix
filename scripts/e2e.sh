@@ -250,6 +250,25 @@ t_tile() { # Kachel lässt sich hinzufügen und anzeigen
   if adb logcat -d -b crash | grep -q "Process: $PKG"; then say "Absturz"; return 1; fi
 }
 
+ui() { adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb exec-out cat /sdcard/ui.xml 2>/dev/null; }
+# Mittelpunkt des Elements mit genau diesem Text
+at() { ui | grep -oE "text=\"$1\"[^>]*bounds=\"[^\"]+\"" | head -1 | grep -oE '[0-9]+' | tail -4 | awk '{v[NR]=$1} END {if (NR==4) print int((v[1]+v[3])/2), int((v[2]+v[4])/2)}'; }
+
+t_navigation() { # Untermenü öffnen und zurückwischen: landet auf der Startseite, App bleibt offen
+  adb shell input keyevent KEYCODE_WAKEUP; adb shell am start -W -n $PKG/.ui.MainActivity >/dev/null; sleep 2
+  local w h pos i; read -r w h < <(adb shell wm size | grep -oE '[0-9]+x[0-9]+' | tail -1 | tr x ' ')
+  for i in $(seq 8); do
+    pos=$(at Einstellungen); [ -n "$pos" ] && [ "${pos#* }" -lt $((h * 8 / 10)) ] && break
+    adb shell input swipe $((w / 2)) $((h * 7 / 10)) $((w / 2)) $((h * 4 / 10)) 300; sleep 1
+  done
+  [ -n "$pos" ] || { say "Einstellungen nicht gefunden"; ui | grep -oE 'text="[^"]+"' | head; return 1; }
+  adb shell input tap $pos; sleep 2
+  [ -n "$(at Tage)" ] || { say "Einstellungen öffnen sich nicht"; return 1; }
+  adb shell input swipe 5 $((h / 2)) $((w - 10)) $((h / 2)) 250; sleep 2
+  adb shell dumpsys activity activities | grep -E "ResumedActivity|topResumed" | grep -q "$PKG/.ui.MainActivity" || { say "App wurde geschlossen"; return 1; }
+  [ -z "$(at Tage)" ] && [ -n "$(at Einstellungen)" ] || { say "nicht auf der Startseite"; return 1; }
+}
+
 adb install -r -g "$APK" >/dev/null || { echo "Installation fehlgeschlagen"; exit 1; }
 adb shell am start -W -n $PKG/.ui.MainActivity | grep -E "Status|TotalTime"; sleep 4; shot main
 pid=$(adb shell pidof $PKG); [ -n "$pid" ] || { echo "App startet nicht"; adb logcat -d -b crash | tail -40; exit 1; }

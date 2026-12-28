@@ -26,4 +26,8 @@
 | Weckbildschirm | Berechtigung „Über anderen Apps einblenden", per ADB erteilt | Android blockiert sonst den Start aus dem Hintergrund; die Vollbild-Benachrichtigung allein öffnete sich im Emulator nicht. |
 | Display einschalten | Veraltete, aber wirksame Bildschirm-Wake-Lock-Funktion | Der Weckbildschirm soll ohne Berührung sichtbar sein. |
 | Abhängigkeiten | Googles Spiegel von Maven Central zuerst | Maven Central drosselte einen CI-Lauf (HTTP 429). |
+| Name | „Pix" als sichtbarer Name, App-ID und Dateinamen bleiben | Sonst wäre das Update eine neue App ohne deine Daten. |
+| „Pixel-Style" | Google-Pixel-Design (Material 3 Expressive), nicht Pixel-Art | Passt zu Uhr und Handy; das Icon spielt mit kleinen Pixeln. |
+| Schlafauswertung | Nur „ruhig / leicht bewegt / unruhig" | Schlafphasen lassen sich aus Bewegung allein nicht seriös ableiten. |
+| Morgenbewertung | müde / okay / fit nach dem Ausschalten | Liefert die Daten für die Feinabstimmung, ohne Notizen zu führen. |
 | Lizenz | keine gewählt | Deine Entscheidung; ohne Lizenz gilt „alle Rechte vorbehalten". |

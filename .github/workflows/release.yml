@@ -50,7 +50,7 @@ jobs:
           trap 'rm -f "$SLEEPALARM_KEYSTORE"' EXIT
           printf %s "$KEYSTORE_BASE64" | base64 -d > "$SLEEPALARM_KEYSTORE"
           scripts/sign.sh "${GITHUB_REF_NAME#v}" out
-          NOTES=(--title "Sleep Alarm $GITHUB_REF_NAME" --notes-file "docs/releases/$GITHUB_REF_NAME.md" --prerelease)
+          NOTES=(--title "Pix $GITHUB_REF_NAME" --notes-file "docs/releases/$GITHUB_REF_NAME.md" --prerelease)
           # Über die Webseite angelegtes Release ergänzen, sonst neu anlegen.
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
             gh release upload "$GITHUB_REF_NAME" out/* --clobber
