@@ -15,11 +15,17 @@ class NightStore(context: Context) {
 
     fun all(): List<File> = dir.listFiles { f -> f.extension == "csv" }.orEmpty().sortedBy { it.nameWithoutExtension.toLongOrNull() ?: 0 }
 
-    fun read(deadline: Long): NightLog? = file(deadline).takeIf { it.exists() }?.let { NightLog.parse(it.readText()) }
+    fun read(deadline: Long): NightLog? = parse(file(deadline))
 
-    /** Letzte echte Nacht mit Messwerten. */
-    fun latest(): NightLog? = all().asReversed().asSequence().mapNotNull { NightLog.parse(it.readText()) }
-        .firstOrNull { !it.plan.isTest && it.epochs.isNotEmpty() }
+    /** Unlesbare Dateien gelten als nicht vorhanden; sie dürfen weder Wecken noch Ausschalten stören. */
+    private fun parse(f: File): NightLog? = try {
+        if (f.exists()) NightLog.parse(f.readText()) else null
+    } catch (e: IOException) { log("NIGHT_READ_FAILED", e); null }
+
+    /** Letzte abgeschlossene echte Nacht mit Messwerten; die laufende zählt noch nicht. */
+    fun latest(now: Long = System.currentTimeMillis()): NightLog? = all().asReversed().asSequence().mapNotNull(::parse).firstOrNull { n ->
+        !n.plan.isTest && n.epochs.isNotEmpty() && (n.plan.deadline <= now || n.events.any { it.second.startsWith("dismiss ") })
+    }
 
     /** Legt die Datei an oder setzt sie nach einem Abbruch fort. */
     fun open(plan: NightPlan) {

@@ -6,6 +6,7 @@ import android.os.Build
 import android.os.VibrationAttributes
 import android.os.VibrationEffect
 import android.os.Vibrator
+import io.github.timofiedler.sleepalarm.core.Phase
 import io.github.timofiedler.sleepalarm.core.VibrationStyle
 import io.github.timofiedler.sleepalarm.log
 
@@ -36,6 +37,8 @@ object Vibration {
 
     /** Probe: dreimal das Muster in mittlerer Stärke. */
     fun preview(c: Context, style: VibrationStyle) {
+        // Würde die Weckvibration ersetzen und die Uhr danach kurz verstummen lassen.
+        if (Store(c).state.phase == Phase.RINGING) return
         val p = pattern(style, .5f)
         play(c, Pattern(p.timings + p.timings + p.timings, p.amplitudes + p.amplitudes + p.amplitudes), repeat = false)
     }

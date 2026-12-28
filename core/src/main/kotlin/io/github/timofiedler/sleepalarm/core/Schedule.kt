@@ -62,6 +62,11 @@ object Planner {
     /** Messung beginnt spätestens so lange vor dem Weckfenster, damit es Vergleichswerte gibt. */
     const val BASELINE = 90 * MINUTE
     const val WATCHDOG = MINUTE
+    /** "Gute Nacht" ergibt nur Sinn, wenn die Weckzeit höchstens so weit weg ist. */
+    const val NIGHT_MAX = 16 * 60 * MINUTE
+
+    fun nightPossible(s: Schedule, now: Long): Boolean =
+        s.snooze == null && s.track == null && s.deadline != null && s.deadline - now <= NIGHT_MAX
 
     /** Erste Klingelzeit strikt nach [after]. */
     fun nextDeadline(config: AlarmConfig, after: Long, zone: ZoneId): Long? {

@@ -58,6 +58,7 @@ import io.github.timofiedler.sleepalarm.core.AlarmConfig
 import io.github.timofiedler.sleepalarm.core.AlarmState
 import io.github.timofiedler.sleepalarm.core.NightStats
 import io.github.timofiedler.sleepalarm.core.Phase
+import io.github.timofiedler.sleepalarm.core.Planner
 import io.github.timofiedler.sleepalarm.core.Rest
 import io.github.timofiedler.sleepalarm.core.Schedule
 import io.github.timofiedler.sleepalarm.core.VibrationStyle
@@ -207,7 +208,7 @@ private fun MainScreen(ui: UiState, actions: UiActions, go: (String) -> Unit) {
         if (test != null) item {
             Entry(spec, R.drawable.ic_science, "Test läuft", "klingelt in ${((test.deadline - now) / 1000).coerceAtLeast(0)} s, tippen zum Abbrechen",
                 colors.tertiary, colors.onTertiary, colors.onTertiary, actions.cancelTest)
-        } else if (s.deadline != null && s.snooze == null) item {
+        } else if (ui.state.nightForDeadline != 0L && ui.state.nightForDeadline == s.deadline || Planner.nightPossible(s, now)) item {
             val left = formatDuration(((s.deadline!! - now) / 60_000).toInt())
             when {
                 ui.state.nightForDeadline == s.deadline -> Entry(spec, R.drawable.ic_nights_stay, "Schlaf gut", "Messung läuft, tippen zum Beenden",

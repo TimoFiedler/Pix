@@ -248,7 +248,8 @@ private fun HeroCard(ui: UiState, actions: PhoneActions, pick: () -> Unit) {
 private fun SyncLine(ui: UiState, color: Color) = Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
     val (icon, text) = when {
         !ui.connectedOnce -> R.drawable.ic_watch to "Noch keine Verbindung zur Uhr"
-        ui.pending -> R.drawable.ic_error to "Noch nicht auf der Uhr"
+        ui.pending -> R.drawable.ic_error to "Noch nicht auf der Uhr. Dort gilt weiter: " +
+            if (ui.deadline > System.currentTimeMillis()) format(ui.deadline, "EEE HH:mm") else "kein Wecker"
         else -> R.drawable.ic_check_circle to "Von der Uhr bestätigt"
     }
     Icon(painterResource(icon), null, Modifier.size(20.dp), tint = color)

@@ -13,6 +13,7 @@ import androidx.wear.protolayout.expression.VersionBuilders
 import androidx.wear.tiles.renderer.TileRenderer
 import io.github.timofiedler.sleepalarm.core.NightPlan
 import io.github.timofiedler.sleepalarm.core.Schedule
+import io.github.timofiedler.sleepalarm.glance.farDay
 import io.github.timofiedler.sleepalarm.glance.pixTile
 import io.github.timofiedler.sleepalarm.glance.tileLine
 import org.junit.Assert.*
@@ -34,6 +35,8 @@ class GlanceTest {
         assertEquals("Noch 7 h 30 min Schlaf", tileLine(Schedule(deadline = now + 7 * h + h / 2, bedtime = now - h), now))
         assertTrue(tileLine(Schedule(deadline = now + 9 * h, bedtime = now + h), now).startsWith("Ins Bett um "))
         assertEquals("Pix misst deinen Schlaf", tileLine(Schedule(deadline = now + h, track = NightPlan(0, 1, 2, false)), now))
+        assertTrue(tileLine(Schedule(deadline = now + 56 * h, bedtime = now + 48 * h), now).startsWith("Weckt erst "))
+        assertNull(farDay(now + 9 * h, now)); assertEquals(2, farDay(now + 56 * h, now)!!.length)
         assertEquals("Schlummert", tileLine(Schedule(snooze = now + 1), now))
     }
 

@@ -28,8 +28,20 @@ class StatsTest {
         val b = NightStats.of(night(a)).blocks
         assertEquals(listOf(Rest.CALM, Rest.LIGHT, Rest.CALM, Rest.RESTLESS), b.map { it.rest })
         assertEquals(listOf(0L, 10 * min, 20 * min, 30 * min), b.map { it.start })
-        val gap = NightLog(NightPlan(0, 1, 2, false), listOf(Epoch(min, 1f), Epoch(35 * min, 1f)), emptyList(), emptyList())
-        assertEquals(listOf(10 * min, 40 * min), NightStats.of(gap).blocks.map { it.end })
+        // Messlücke von 20 auf 40 min
+        val gap = NightLog(NightPlan(0, 1, 2, false), ((1..40) + (81..120)).map { Epoch(it * 30_000L, 1f) }, emptyList(), emptyList())
+        assertEquals(listOf(0L to 20 * min, 40 * min to 60 * min), NightStats.of(gap).blocks.map { it.start to it.end })
+    }
+
+    @Test fun `nur wirklich Gemessenes zaehlt`() {
+        fun run(fromMin: Int, minutes: Int) = (1..minutes * 2).map { Epoch(fromMin * min + it * 30_000L, 2f) }
+        // 18:00 kurz ausprobiert, 23:00 richtig gestartet, um 02:00 wegen Akku beendet, 06:30 geklingelt
+        val n = NightLog(NightPlan(0, 720 * min, 750 * min, false), run(0, 2) + run(300, 180), emptyList(), listOf(750 * min to "ring DEADLINE"))
+        val s = NightStats.of(n)
+        assertEquals(180, s.minutes); assertEquals(300 * min, s.start); assertEquals(480 * min, s.end); assertEquals(750 * min, s.wokenAt)
+        // Längere Pause mitten in der Nacht: beide Teile zählen, die Pause nicht
+        val split = NightStats.of(NightLog(n.plan, run(0, 120) + run(200, 60), emptyList(), emptyList()))
+        assertEquals(180, split.minutes); assertEquals(0L, split.start)
     }
 
     @Test fun `kurze oder leere Nacht ist unschaedlich`() {
@@ -39,7 +51,7 @@ class StatsTest {
     }
 
     private fun stats(wake: String, minutes: Int, calm: Int?) = t(wake).let {
-        NightStats(it, it - minutes * min, it, calm, 0, emptyList(), null, null, it, 0, 0, null)
+        NightStats(it, it - minutes * min, it, minutes, calm, 0, emptyList(), null, null, it, 0, 0, null)
     }
 
     @Test fun `Woche mittelt Dauer, Ruhe und Aufstehzeit`() {

@@ -113,6 +113,8 @@ object AlarmEngine {
         val stopped = store.state.phase == Phase.RINGING && state.phase == Phase.IDLE
         store.save(new, state)
         if (stopped) RingService.stop(context)
+        // Eine offene Erinnerung nennt sonst weiter die alte Weckzeit.
+        Notifications.cancelBedtime(context)
         evaluate(context, "config")
     }
 
@@ -124,8 +126,10 @@ object AlarmEngine {
 
     /** Messung sofort beginnen statt erst kurz vor dem Weckfenster. */
     fun startNight(context: Context) {
-        val deadline = preview(context).deadline ?: return
         Notifications.cancelBedtime(context)
+        val s = preview(context)
+        val deadline = s.deadline ?: return
+        if (deadline - System.currentTimeMillis() > Planner.NIGHT_MAX) return
         updateState(context, "night-start") { it.copy(nightForDeadline = deadline) }
     }
 

@@ -160,6 +160,15 @@ class PlannerTest {
         assertNull(plan(on.copy(enabled = false), AlarmState(), "2026-03-09T20:00").reminder)
     }
 
+    @Test fun `Gute Nacht nur vor einer nahen Weckzeit`() {
+        val c = cfg.copy(days = AlarmConfig.WORKDAYS)
+        fun possible(at: String) = Planner.nightPossible(plan(c, AlarmState(), at), t(at))
+        assertTrue("Donnerstagabend", possible("2026-03-12T22:00"))
+        assertFalse("Freitagabend, Wecker erst Montag", possible("2026-03-13T22:00"))
+        assertTrue("Sonntagabend", possible("2026-03-15T22:00"))
+        assertFalse(Planner.nightPossible(Schedule(), 0))
+    }
+
     @Test fun `Einstellung von v0_1_0 bleibt lesbar`() {
         val old = AlarmConfig.decode("enabled=true;hour=7;minute=5;days=31;window=20;sensitivity=LOW;sound=false;heartRate=true;updatedAt=7")
         assertEquals(AlarmConfig(true, 7, 5, 31, 20, Sensitivity.LOW, false, true, updatedAt = 7), old)

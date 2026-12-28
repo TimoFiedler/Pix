@@ -102,9 +102,10 @@ class RingActivity : ComponentActivity() {
 
     private fun dismiss() {
         val state = Store(this).state
-        if (!state.activeIsTest) {
-            morning = NightStore(this).read(state.activeDeadline)?.takeIf { it.epochs.isNotEmpty() }?.let(NightStats::of)
-        }
+        // Vor dem Ausschalten setzen, sonst schließt sich die Anzeige; Fehler dürfen es nie verhindern.
+        if (!state.activeIsTest) morning = runCatching {
+            NightStore(this).read(state.activeDeadline)?.takeIf { it.epochs.isNotEmpty() }?.let(NightStats::of)
+        }.getOrNull()
         AlarmEngine.dismiss(this)
     }
 

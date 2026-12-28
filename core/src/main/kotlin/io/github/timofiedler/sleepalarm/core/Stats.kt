@@ -17,6 +17,8 @@ data class NightStats(
     val deadline: Long,
     val start: Long,
     val end: Long,
+    /** Wirklich gemessene Minuten; Pausen und Abbrüche zählen nicht. */
+    val minutes: Int,
     /** Anteil ruhiger Zeit in Prozent; null bei zu kurzer Messung. */
     val calmPercent: Int?,
     /** Zusammenhängende Bewegungen. */
@@ -30,22 +32,23 @@ data class NightStats(
     val snoozes: Int,
     val mood: Mood?,
 ) {
-    val minutes: Int get() = ((end - start) / Planner.MINUTE).toInt()
-
     companion object {
         private const val MOVE = 60f
         private const val STRONG = 200f
+        private const val EPOCH = Planner.MINUTE / 2
         private const val BLOCK = 10 * Planner.MINUTE
 
         fun of(n: NightLog): NightStats {
             val ring = n.events.firstOrNull { it.second.startsWith("ring ") }?.first
-            val start = n.plan.trackStart
-            val end = maxOf(start, ring ?: n.epochs.lastOrNull()?.endMs ?: start)
-            val epochs = n.epochs.filter { it.endMs <= end + Planner.MINUTE / 2 }
+            val epochs = sleep(n.epochs.filter { ring == null || it.endMs <= ring + EPOCH })
+            val start = epochs.firstOrNull()?.let { it.endMs - EPOCH } ?: n.plan.trackStart
+            val end = epochs.lastOrNull()?.endMs ?: start
+            var measured = 0L
+            epochs.forEachIndexed { i, e -> measured += if (i == 0) EPOCH else (e.endMs - epochs[i - 1].endMs).coerceAtMost(2 * EPOCH) }
             var moves = 0
             epochs.forEachIndexed { i, e -> if (e.activity >= MOVE && (i == 0 || epochs[i - 1].activity < MOVE)) moves++ }
             return NightStats(
-                deadline = n.plan.deadline, start = start, end = end,
+                deadline = n.plan.deadline, start = start, end = end, minutes = (measured / Planner.MINUTE).toInt(),
                 calmPercent = if (epochs.size < 20) null else (100f * epochs.count { it.activity < MOVE } / epochs.size).roundToInt(),
                 moves = moves,
                 blocks = blocks(epochs, start),
@@ -57,6 +60,20 @@ data class NightStats(
                 mood = n.events.lastOrNull { it.second.startsWith("mood ") }?.second?.removePrefix("mood ")
                     ?.let { m -> Mood.entries.firstOrNull { it.name == m } },
             )
+        }
+
+        /**
+         * Kurze Fehlstarts weglassen: Wer "Gute Nacht" abends nur ausprobiert, bekommt sonst Stunden angerechnet.
+         * Getrennt wird an Lücken über 30 min, Abschnitte unter 20 min fallen weg, wenn es längere gibt.
+         */
+        private fun sleep(all: List<Epoch>): List<Epoch> {
+            val parts = mutableListOf<MutableList<Epoch>>()
+            for (e in all) {
+                if (parts.isEmpty() || e.endMs - parts.last().last().endMs > 30 * Planner.MINUTE) parts += mutableListOf<Epoch>()
+                parts.last() += e
+            }
+            val long = parts.filter { it.last().endMs - it.first().endMs >= 20 * Planner.MINUTE }
+            return (long.ifEmpty { parts.takeLast(1) }).flatten()
         }
 
         /** 10-Minuten-Blöcke; gleiche Nachbarn werden zusammengefasst, Messlücken bleiben Lücken. */

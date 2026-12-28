@@ -76,6 +76,11 @@ class PhoneTest {
         rule.onNodeWithText("Schlaf").performClick(); rule.onNodeWithText("Noch keine Nacht").assertExists(); save("sleep_empty")
     }
 
+    @Test fun `unbestaetigte Aenderung nennt die gueltige Weckzeit`() {
+        show(ui.copy(pending = true)); save("alarm_pending")
+        rule.onNodeWithText("Dort gilt weiter: ${format(ui.deadline, "EEE HH:mm")}", substring = true).assertExists()
+    }
+
     @Test fun `Uhr vibrieren lassen`() {
         show(); rule.onNodeWithText("Uhr").performClick(); save("watch")
         rule.onNodeWithText("Uhr vibrieren lassen").performClick(); assertEquals(1, buzzed)
@@ -96,10 +101,10 @@ class PhoneTest {
         val repo = Repo(app); val now = System.currentTimeMillis()
         val empty = PixWidget.views(app).apply(app, FrameLayout(app))
         assertEquals("Kein Wecker", empty.findViewById<TextView>(R.id.day).text)
-        repo.onStatus(AlarmConfig(enabled = true).encode(), now + 3_600_000); repo.onNight(100, NightLog.header(NightPlan(0, 50, 100, false)) + "\n" + NightLog.epoch(Epoch(3_600_000, 3f)))
+        repo.onStatus(AlarmConfig(enabled = true).encode(), now + 3_600_000); repo.onNight(100, (listOf(NightLog.header(NightPlan(0, 50, 100, false))) + (1..120).map { NightLog.epoch(Epoch(it * 30_000L, 3f)) }).joinToString("\n"))
         val v = PixWidget.views(app, now).apply(app, FrameLayout(app))
         assertEquals(format(now + 3_600_000, "HH:mm"), v.findViewById<TextView>(R.id.time).text)
-        assertEquals("Letzte Nacht: 1 h", v.findViewById<TextView>(R.id.night).text)
+        assertEquals("Letzte Nacht: 1 h · 100 % ruhig", v.findViewById<TextView>(R.id.night).text)
         view = v; v.measure(View.MeasureSpec.makeMeasureSpec(480, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(280, View.MeasureSpec.EXACTLY)); v.layout(0, 0, 480, 280)
         save("widget")
     }

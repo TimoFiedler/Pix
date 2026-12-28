@@ -20,9 +20,11 @@ import androidx.wear.tiles.TileBuilders
 import androidx.wear.tiles.TileService
 import com.google.common.util.concurrent.ListenableFuture
 import io.github.timofiedler.sleepalarm.alarm.AlarmEngine
+import io.github.timofiedler.sleepalarm.core.Planner
 import io.github.timofiedler.sleepalarm.core.Schedule
 import io.github.timofiedler.sleepalarm.log
 import io.github.timofiedler.sleepalarm.ui.MainActivity
+import io.github.timofiedler.sleepalarm.ui.formatDay
 import io.github.timofiedler.sleepalarm.ui.formatDuration
 import io.github.timofiedler.sleepalarm.ui.formatTime
 
@@ -54,7 +56,7 @@ fun pixTile(c: Context, device: DeviceParameters, s: Schedule, now: Long): Layou
         ).build(),
     ).build()
     primaryLayout(
-        titleSlot = { text("Pix".layoutString) },
+        titleSlot = { text((next?.let { "Pix · ${formatDay(it, now)}" } ?: "Pix").layoutString) },
         mainSlot = {
             LayoutElementBuilders.Column.Builder()
                 .addContent(text((next?.let(::formatTime) ?: "--:--").layoutString, typography = Typography.NUMERAL_MEDIUM, color = colorScheme.primary))
@@ -62,7 +64,7 @@ fun pixTile(c: Context, device: DeviceParameters, s: Schedule, now: Long): Layou
                 .build()
         },
         bottomSlot = {
-            val night = next != null && s.track == null && s.snooze == null
+            val night = Planner.nightPossible(s, now)
             textEdgeButton(onClick = open(night)) { text((if (night) "Gute Nacht" else "Öffnen").layoutString) }
         },
         onClick = open(false),
@@ -76,6 +78,7 @@ fun tileLine(s: Schedule, now: Long): String {
         s.snooze != null -> "Schlummert"
         deadline == null -> "Kein Wecker gestellt"
         s.track != null -> "Pix misst deinen Schlaf"
+        deadline - now > Planner.NIGHT_MAX -> "Weckt erst ${formatDay(deadline, now)}"
         bedtime != null && bedtime > now -> "Ins Bett um ${formatTime(bedtime)}"
         else -> "Noch ${formatDuration(((deadline - now) / 60_000).toInt())} Schlaf"
     }

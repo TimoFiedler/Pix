@@ -5,10 +5,17 @@ import android.app.Application
 import android.content.Intent
 import androidx.test.core.app.ApplicationProvider
 import io.github.timofiedler.sleepalarm.alarm.AlarmEngine
+import io.github.timofiedler.sleepalarm.alarm.Notifications
 import io.github.timofiedler.sleepalarm.alarm.RingService
 import io.github.timofiedler.sleepalarm.alarm.Store
 import io.github.timofiedler.sleepalarm.alarm.SystemReceiver
+import io.github.timofiedler.sleepalarm.alarm.Vibration
+import io.github.timofiedler.sleepalarm.core.Epoch
+import io.github.timofiedler.sleepalarm.core.NightLog
+import io.github.timofiedler.sleepalarm.core.NightPlan
 import io.github.timofiedler.sleepalarm.core.Phase
+import io.github.timofiedler.sleepalarm.core.VibrationStyle
+import io.github.timofiedler.sleepalarm.night.NightStore
 import io.github.timofiedler.sleepalarm.night.TrackingService
 import org.junit.Assert.*
 import org.junit.Test
@@ -61,6 +68,36 @@ class AlarmEngineTest {
         AlarmEngine.dismiss(app)
         assertEquals(Phase.IDLE, Store(app).state.phase)
         assertTrue(AlarmEngine.preview(app).deadline!! > deadline)
+    }
+
+    private val vibrator get() = shadowOf(app.getSystemService(android.os.Vibrator::class.java))
+
+    @Test fun `Vibrationsprobe stoert den klingelnden Wecker nicht`() {
+        enableIn(20); Vibration.preview(app, VibrationStyle.STRONG); assertTrue(vibrator.isVibrating)
+        Vibration.cancel(app)
+        AlarmEngine.smartRing(app, AlarmEngine.preview(app).deadline!!, false)
+        Vibration.preview(app, VibrationStyle.STRONG); assertFalse(vibrator.isVibrating)
+    }
+
+    @Test fun `laufende Nacht ist nicht die letzte Nacht`() {
+        val now = System.currentTimeMillis(); val store = NightStore(app)
+        fun night(deadline: Long) { store.open(NightPlan(deadline - 1000, deadline, deadline, false)); store.append(deadline, NightLog.epoch(Epoch(deadline, 1f))) }
+        night(now - 80_000_000); night(now + 9_000_000)
+        assertEquals(now - 80_000_000, store.latest(now)!!.plan.deadline)
+        store.event(now + 9_000_000, "dismiss user")
+        assertEquals("früh geweckt zählt", now + 9_000_000, store.latest(now)!!.plan.deadline)
+    }
+
+    @Test fun `unlesbare Nachtdatei schadet nicht`() {
+        val store = NightStore(app); store.open(NightPlan(1, 2, 3, false)); store.file(3).delete(); store.file(3).mkdir()
+        assertNull(store.read(3)); assertNull(store.latest())
+    }
+
+    @Test fun `Aenderung raeumt die Schlafenszeit-Meldung weg`() {
+        val shown = { shadowOf(app.getSystemService(android.app.NotificationManager::class.java)).size() }
+        enableIn(600); Notifications.showBedtime(app, 1); assertEquals(1, shown())
+        AlarmEngine.updateConfig(app) { it.copy(enabled = false) }; assertEquals(0, shown())
+        Notifications.showBedtime(app, 1); AlarmEngine.startNight(app); assertEquals("auch ohne Wecker", 0, shown())
     }
 
     @Test fun `Schnelltest veraendert den echten Wecker nicht`() {
