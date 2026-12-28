@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Startet einen Wear-OS-Emulator auf dem GitHub-Runner. Aufruf: start-emulator.sh <system-image>
+# Startet einen Emulator auf dem GitHub-Runner. Aufruf: start-emulator.sh <system-image> [geräteprofil]
 set -euo pipefail
-IMAGE=$1; OUT=${OUT:-e2e-out}; mkdir -p "$OUT"
+IMAGE=$1; DEVICE=${2:-wearos_large_round}; OUT=${OUT:-e2e-out}; mkdir -p "$OUT"
 SDK=$ANDROID_HOME/cmdline-tools/latest/bin; ADB=$ANDROID_HOME/platform-tools/adb
 # avdmanager und emulator suchen AVDs sonst an verschiedenen Orten
 export ANDROID_AVD_HOME=$HOME/.android/avd; mkdir -p "$ANDROID_AVD_HOME"
 "$SDK/sdkmanager" "$IMAGE" emulator platform-tools > "$OUT/sdk.log" 2>&1 || { tail -20 "$OUT/sdk.log"; exit 1; }
-echo no | "$SDK/avdmanager" create avd -f -n wear -k "$IMAGE" -d wearos_large_round
+echo no | "$SDK/avdmanager" create avd -f -n wear -k "$IMAGE" -d "$DEVICE"
 "$ANDROID_HOME/emulator/emulator" -accel-check || true
 nohup "$ANDROID_HOME/emulator/emulator" -avd wear -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics \
   -gpu swiftshader_indirect > "$OUT/emulator.log" 2>&1 &

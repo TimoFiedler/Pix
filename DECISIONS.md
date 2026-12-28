@@ -21,4 +21,6 @@
 | Emulator | Läuft in GitHub Actions | In der Cloud-Umgebung gibt es kein KVM. |
 | Testbuild `e2e` | Release-Code mit R8 plus Fernsteuerung | Getestet wird der optimierte Code, das Release enthält die Fernsteuerung nicht. |
 | Signierung | Vorerst lokal, danach per Secrets in Actions | Der Zugang dieser Sitzung darf keine GitHub-Secrets anlegen. Der Tag-Lauf prüft Signatur, Version und Inhalt. |
+| Releases | v0.1.0 enthält alle fünf Punkte statt nur den Wecker | Sie wurden gleichzeitig fertig; der Wecker musste zuerst im Emulator bestehen. |
+| Display einschalten | Veraltete, aber wirksame Bildschirm-Wake-Lock-Funktion | Der Weckbildschirm soll ohne Berührung sichtbar sein. |
 | Lizenz | keine gewählt | Deine Entscheidung; ohne Lizenz gilt „alle Rechte vorbehalten". |
