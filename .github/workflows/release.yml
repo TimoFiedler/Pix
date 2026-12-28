@@ -40,23 +40,25 @@ jobs:
           KEYSTORE_BASE64: ${{ secrets.SLEEPALARM_KEYSTORE_BASE64 }}
           SLEEPALARM_KEYSTORE_PASSWORD: ${{ secrets.SLEEPALARM_KEYSTORE_PASSWORD }}
         run: |
-          if [ -z "$KEYSTORE_BASE64" ]; then
-            echo "::warning::Signier-Secrets fehlen. Das Release muss mit scripts/release-local.sh veröffentlicht werden; dieser Lauf prüft es nur."
-            exit 0
+          # Dateien schon da (z. B. über scripts/release-local.sh)? Dann nur prüfen.
+          if gh release view "$GITHUB_REF_NAME" --json assets --jq '.assets[].name' 2>/dev/null | grep -q SHA256SUMS.txt; then exit 0; fi
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$SLEEPALARM_KEYSTORE_PASSWORD" ]; then
+            echo "::error::Signier-Secrets fehlen. Beide anlegen (README, Veröffentlichen), dann diesen Lauf mit Re-run failed jobs wiederholen."
+            exit 1
           fi
-          # Release schon vorhanden (lokal veröffentlicht)? Dann nur prüfen.
-          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then exit 0; fi
           export SLEEPALARM_KEYSTORE=$RUNNER_TEMP/release.p12
           trap 'rm -f "$SLEEPALARM_KEYSTORE"' EXIT
           printf %s "$KEYSTORE_BASE64" | base64 -d > "$SLEEPALARM_KEYSTORE"
           scripts/sign.sh "${GITHUB_REF_NAME#v}" out
-          gh release create "$GITHUB_REF_NAME" out/* --prerelease --verify-tag \
-            --title "Sleep Alarm $GITHUB_REF_NAME" --notes-file "docs/releases/$GITHUB_REF_NAME.md"
+          NOTES=(--title "Sleep Alarm $GITHUB_REF_NAME" --notes-file "docs/releases/$GITHUB_REF_NAME.md" --prerelease)
+          # Über die Webseite angelegtes Release ergänzen, sonst neu anlegen.
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" out/* --clobber
+            gh release edit "$GITHUB_REF_NAME" "${NOTES[@]}"
+          else
+            gh release create "$GITHUB_REF_NAME" out/* --verify-tag "${NOTES[@]}"
+          fi
       - name: Veröffentlichte Dateien prüfen
         run: |
-          for i in $(seq 40); do
-            gh release view "$GITHUB_REF_NAME" --json assets --jq '.assets[].name' 2>/dev/null | grep -q SHA256SUMS.txt && break
-            sleep 15
-          done
           rm -rf check && gh release download "$GITHUB_REF_NAME" -D check
           scripts/verify-release.sh "${GITHUB_REF_NAME#v}" check compare

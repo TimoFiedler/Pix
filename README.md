@@ -55,7 +55,11 @@ Beim Klingeln: **Schlummern** antippen (5 min), **Aus** eine Sekunde halten. Rea
 scripts/e2e.sh <e2e.apk> deadline doze   # Gerätetests, brauchen einen Emulator
 ```
 
-**Veröffentlichen:** Version und `versionCode` in `gradle.properties` erhöhen, `docs/releases/vX.Y.Z.md` schreiben, committen, Tag `vX.Y.Z` pushen. Sind die Secrets `SLEEPALARM_KEYSTORE_BASE64` und `SLEEPALARM_KEYSTORE_PASSWORD` hinterlegt, signiert und veröffentlicht GitHub Actions selbst. Ohne Secrets: `scripts/release-local.sh`.
+### Veröffentlichen
+1. Version und `versionCode` in `gradle.properties` erhöhen, `docs/releases/vX.Y.Z.md` schreiben, pushen.
+2. Tag `vX.Y.Z` pushen oder auf GitHub ein Release mit diesem Tag anlegen. Actions testet, signiert, hängt die APKs an und prüft sie.
+
+Dafür müssen einmalig die Secrets `SLEEPALARM_KEYSTORE_BASE64` und `SLEEPALARM_KEYSTORE_PASSWORD` angelegt sein ([Einstellungen](https://github.com/TimoFiedler/Pix/settings/secrets/actions)). Alternativ signiert und veröffentlicht `scripts/release-local.sh` vom eigenen Rechner aus.
 
 Weiteres: [Entscheidungen](DECISIONS.md) · [Fortschritt](PROGRESS.md) · [Feinabstimmung](docs/FEINABSTIMMUNG.md)
 

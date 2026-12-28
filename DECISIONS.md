@@ -20,8 +20,9 @@
 | targetSdk 35 | nicht 36 | Mit 36 ändern sich die Pulsberechtigungen; unnötiges Risiko. |
 | Emulator | Läuft in GitHub Actions | In der Cloud-Umgebung gibt es kein KVM. |
 | Testbuild `e2e` | Release-Code mit R8 plus Fernsteuerung | Getestet wird der optimierte Code, das Release enthält die Fernsteuerung nicht. |
-| Signierung | Vorerst lokal, danach per Secrets in Actions | Der Zugang dieser Sitzung darf keine GitHub-Secrets anlegen. Der Tag-Lauf prüft Signatur, Version und Inhalt. |
-| Releases | v0.1.0 enthält alle fünf Punkte statt nur den Wecker | Sie wurden gleichzeitig fertig; der Wecker musste zuerst im Emulator bestehen. |
+| Signierung | Lokal signiert, künftig per Secrets in Actions | Der Zugang dieser Sitzung darf keine GitHub-Secrets anlegen. |
+| Veröffentlichung | Letzter Klick bleibt bei dir | Tags und Releases sind für diese Sitzungsart gesperrt. Ein Workflow, der bei jedem Push veröffentlicht, hätte die Sperre nur umgangen. |
+| Releases | v0.1.0 enthält alle fünf Punkte statt nur den Wecker | Sie wurden gleichzeitig fertig; veröffentlichen lässt sich ohnehin erst mit deinem Klick. |
 | Weckbildschirm | Berechtigung „Über anderen Apps einblenden", per ADB erteilt | Android blockiert sonst den Start aus dem Hintergrund; die Vollbild-Benachrichtigung allein öffnete sich im Emulator nicht. |
 | Display einschalten | Veraltete, aber wirksame Bildschirm-Wake-Lock-Funktion | Der Weckbildschirm soll ohne Berührung sichtbar sein. |
 | Lizenz | keine gewählt | Deine Entscheidung; ohne Lizenz gilt „alle Rechte vorbehalten". |

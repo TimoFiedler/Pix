@@ -14,8 +14,10 @@ for m in wear mobile; do
   grep -q "versionName='$V'" /tmp/badging.txt || { echo "Falsche Version: $(head -1 /tmp/badging.txt)"; exit 1; }
   ! grep -q "application-debuggable" /tmp/badging.txt || { echo "Debug-Build!"; exit 1; }
   if [ "$MODE" = compare ]; then python3 - "$apk" "$HERE/../$m/build/outputs/apk/release/$m-release-unsigned.apk" <<'P'
-import sys, zipfile
-a, b = ({i.filename: i.CRC for i in zipfile.ZipFile(p).infolist()} for p in sys.argv[1:])
+import re, sys, zipfile
+# Nur die Signaturdateien selbst dürfen abweichen, die Gültigkeit hat apksigner oben geprüft.
+sig = re.compile(r"META-INF/(MANIFEST\.MF|[^/]+\.(SF|RSA))")
+a, b = ({i.filename: i.CRC for i in zipfile.ZipFile(p).infolist() if not sig.fullmatch(i.filename)} for p in sys.argv[1:])
 diff = sorted(n for n in a.keys() | b.keys() if a.get(n) != b.get(n))
 if diff: sys.exit("Inhalt weicht vom Quellcode-Build ab: " + ", ".join(diff[:10]))
 print(f"Inhalt stimmt mit dem Quellcode-Build überein ({len(a)} Dateien)")

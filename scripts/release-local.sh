@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Ersatzweg, solange die Signier-Secrets in GitHub fehlen: baut, signiert, taggt und veröffentlicht
-# den aktuellen Commit. Der Tag-Workflow prüft das Ergebnis anschließend unabhängig nach.
+# den aktuellen Commit. Den Tag-Lauf danach bei Bedarf wiederholen: Er prüft die Dateien unabhängig nach.
+# Voraussetzung: angemeldetes gh mit Schreibrecht (in Claude-Cloud-Sitzungen gesperrt).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 V=$(grep -oP '(?<=^app.versionName=).*' gradle.properties); TAG=v$V
