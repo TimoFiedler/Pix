@@ -50,7 +50,7 @@ Beim Klingeln: **Schlummern** antippen (5 min), **Aus** eine Sekunde halten. Rea
 `core` enthält Planung und Erkennung ohne Android (Unit-Tests), `wear` die Uhr-App, `mobile` die Handy-App.
 
 ```
-./gradlew test lintRelease      # Tests und Lint
+./gradlew :core:test testDebugUnitTest lintRelease   # Tests und Lint
 ./gradlew assembleRelease       # unsignierte APKs
 scripts/e2e.sh <e2e.apk> deadline doze   # Gerätetests, brauchen einen Emulator
 ```
