@@ -16,7 +16,10 @@ Wecker für Wear-OS-Uhren, der spätestens zur eingestellten Zeit klingelt und a
 adb pair IP:KOPPLUNGSPORT        # Code von der Uhr eingeben
 adb connect IP:PORT              # Port aus "Debugging über WLAN", nicht der Kopplungsport
 adb -s IP:PORT install -r sleep-alarm-wear-vX.Y.Z.apk
+adb -s IP:PORT shell appops set io.github.timofiedler.sleepalarm SYSTEM_ALERT_WINDOW allow
 ```
+   Die letzte Zeile erlaubt dem Weckbildschirm, sich von selbst zu öffnen. Ab Wear OS 4 gibt es dafür keinen Schalter mehr. Ohne sie klingelt es trotzdem, ausgeschaltet wird dann über die Benachrichtigung oder in der App.
+
 4. App öffnen, Wecker einschalten, **Benachrichtigungen erlauben**.
 5. „Debugging über WLAN" danach wieder ausschalten, es kostet Akku.
 

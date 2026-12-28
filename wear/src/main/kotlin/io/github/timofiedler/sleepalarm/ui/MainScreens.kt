@@ -105,7 +105,7 @@ private fun MainScreen(ui: UiState, actions: UiActions, openTime: () -> Unit, op
     val c = ui.config
     ListScreen {
         item { Header(ui, now) }
-        items(ui.problems.size) { i -> Action(ui.problems[i].text, "Antippen zum Beheben", Color(0xFF6B4A12)) { actions.fix(ui.problems[i]) } }
+        items(ui.problems.size) { i -> Action(ui.problems[i].text, ui.problems[i].hint, Color(0xFF6B4A12)) { actions.fix(ui.problems[i]) } }
         item { Toggle("Wecker", c.enabled) { on -> actions.change { it.copy(enabled = on) } } }
         if (ui.schedule.deadline != null && !ui.testRunning) item {
             val manual = ui.state.nightForDeadline == ui.schedule.deadline

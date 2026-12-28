@@ -8,6 +8,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -68,6 +69,7 @@ class MainActivity : ComponentActivity() {
         if (!nm.areNotificationsEnabled()) add(Problem.NOTIFICATIONS)
         if (Build.VERSION.SDK_INT >= 34 && !nm.canUseFullScreenIntent()) add(Problem.FULL_SCREEN)
         if (!AlarmEngine.canScheduleExact(this@MainActivity)) add(Problem.EXACT)
+        if (!Settings.canDrawOverlays(this@MainActivity)) add(Problem.OVERLAY)
         if (Store(this@MainActivity).config.heartRate) {
             if (!has(Manifest.permission.BODY_SENSORS)) add(Problem.PULSE)
             else if (Build.VERSION.SDK_INT >= 33 && !has(Manifest.permission.BODY_SENSORS_BACKGROUND)) add(Problem.PULSE_BACKGROUND)
@@ -90,6 +92,10 @@ class MainActivity : ComponentActivity() {
                 else open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkg))
             Problem.FULL_SCREEN ->
                 if (Build.VERSION.SDK_INT >= 34) open(Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, pkg))
+            // Ab Wear OS 4 fehlt diese Einstellungsseite meist, dann hilft nur der ADB-Befehl.
+            Problem.OVERLAY -> if (!open(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, pkg))) {
+                Toast.makeText(this, "Nur per ADB möglich, Befehl steht in der Anleitung", Toast.LENGTH_LONG).show()
+            }
             Problem.PULSE -> permission.launch(Manifest.permission.BODY_SENSORS)
             Problem.PULSE_BACKGROUND ->
                 if (Build.VERSION.SDK_INT >= 33) permission.launch(Manifest.permission.BODY_SENSORS_BACKGROUND)
@@ -98,15 +104,15 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun open(i: Intent) {
-        try { startActivity(i) } catch (e: RuntimeException) { log("SETTINGS_FAILED", e) }
-    }
+    private fun open(i: Intent): Boolean =
+        try { startActivity(i); true } catch (e: RuntimeException) { log("SETTINGS_FAILED", e); false }
 }
 
-enum class Problem(val text: String) {
+enum class Problem(val text: String, val hint: String = "Antippen zum Beheben") {
     NOTIFICATIONS("Benachrichtigungen erlauben"),
     FULL_SCREEN("Vollbild-Wecker erlauben"),
     EXACT("Exakte Wecker erlauben"),
+    OVERLAY("Weckbildschirm freischalten", "per ADB, siehe Anleitung"),
     PULSE("Körpersensoren erlauben"),
     PULSE_BACKGROUND("Puls immer erlauben"),
 }
