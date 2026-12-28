@@ -9,6 +9,9 @@ object Sync {
     /** Uhr → Handy: Nachtprotokoll, gefolgt von der Klingelzeit. */
     const val NIGHT = "/night/"
 
+    /** Handy → Uhr: kurz vibrieren, zum Testen und Wiederfinden. */
+    const val BUZZ = "/buzz"
+
     const val KEY_CONFIG = "config"
     const val KEY_DEADLINE = "deadline"
     const val KEY_PHASE = "phase"

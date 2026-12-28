@@ -149,6 +149,23 @@ class PlannerTest {
         assertNotNull(plan(noWindow, AlarmState(nightForDeadline = dl), "2026-03-10T05:00").track)
     }
 
+    @Test fun `Schlafenszeit folgt aus dem Schlafziel`() {
+        val c = cfg.copy(goalMinutes = 450)
+        assertEquals(t("2026-03-09T23:00"), plan(c, AlarmState(), "2026-03-09T20:00").bedtime)
+        assertNull("nur auf Wunsch", plan(c, AlarmState(), "2026-03-09T20:00").reminder)
+        val on = c.copy(bedtimeReminder = true)
+        assertEquals(t("2026-03-09T23:00"), plan(on, AlarmState(), "2026-03-09T20:00").reminder)
+        assertNull("vorbei", plan(on, AlarmState(), "2026-03-09T23:00").reminder)
+        assertNull("schläft schon", plan(on, AlarmState(nightForDeadline = t("2026-03-10T06:30")), "2026-03-09T20:00").reminder)
+        assertNull(plan(on.copy(enabled = false), AlarmState(), "2026-03-09T20:00").reminder)
+    }
+
+    @Test fun `Einstellung von v0_1_0 bleibt lesbar`() {
+        val old = AlarmConfig.decode("enabled=true;hour=7;minute=5;days=31;window=20;sensitivity=LOW;sound=false;heartRate=true;updatedAt=7")
+        assertEquals(AlarmConfig(true, 7, 5, 31, 20, Sensitivity.LOW, false, true, updatedAt = 7), old)
+        assertEquals(480, AlarmConfig.decode("goal=9999").goalMinutes)
+    }
+
     @Test fun `Schnelltest laesst den echten Wecker unberuehrt`() {
         val now = t("2026-03-09T22:00")
         val st = AlarmState(test = TestPlan(now, now + 60_000, now + 180_000))
@@ -163,7 +180,7 @@ class PlannerTest {
     }
 
     @Test fun `Einstellung uebersteht Speichern und Muell`() {
-        val c = AlarmConfig(true, 23, 59, 5, 45, Sensitivity.HIGH, false, true, 99)
+        val c = AlarmConfig(true, 23, 59, 5, 45, Sensitivity.HIGH, false, true, VibrationStyle.HEARTBEAT, 435, true, 99)
         assertEquals(c, AlarmConfig.decode(c.encode()))
         assertEquals(AlarmConfig(), AlarmConfig.decode(null))
         assertEquals(AlarmConfig(), AlarmConfig.decode("hour=99;minute=x;days=-1;foo;=;neu=1"))

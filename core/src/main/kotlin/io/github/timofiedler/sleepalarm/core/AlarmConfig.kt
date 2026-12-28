@@ -4,6 +4,8 @@ import java.time.DayOfWeek
 
 enum class Sensitivity { LOW, MEDIUM, HIGH }
 
+enum class VibrationStyle { SOFT, STRONG, HEARTBEAT }
+
 /** Vom Nutzer eingestellter Wecker. [days] ist eine Bitmaske (Bit 0 = Montag); 0 = einmalig. */
 data class AlarmConfig(
     val enabled: Boolean = false,
@@ -14,6 +16,10 @@ data class AlarmConfig(
     val sensitivity: Sensitivity = Sensitivity.MEDIUM,
     val sound: Boolean = true,
     val heartRate: Boolean = false,
+    val vibration: VibrationStyle = VibrationStyle.STRONG,
+    /** Gewünschte Schlafdauer; daraus folgt die empfohlene Schlafenszeit. */
+    val goalMinutes: Int = 8 * 60,
+    val bedtimeReminder: Boolean = false,
     /** Zeitpunkt der letzten Änderung; bei Uhr/Handy-Konflikt gewinnt der größere Wert. */
     val updatedAt: Long = 0,
 ) {
@@ -30,13 +36,16 @@ data class AlarmConfig(
     fun encode(): String = listOf(
         "enabled" to enabled, "hour" to hour, "minute" to minute, "days" to days,
         "window" to windowMinutes, "sensitivity" to sensitivity.name, "sound" to sound,
-        "heartRate" to heartRate, "updatedAt" to updatedAt,
+        "heartRate" to heartRate, "vibration" to vibration.name, "goal" to goalMinutes,
+        "bedtime" to bedtimeReminder, "updatedAt" to updatedAt,
     ).joinToString(";") { "${it.first}=${it.second}" }
 
     companion object {
         const val ALL_DAYS = 0b1111111
         const val WORKDAYS = 0b0011111
         val WINDOWS = listOf(0, 10, 20, 30, 45, 60)
+        val GOALS = 5 * 60..10 * 60
+        const val GOAL_STEP = 15
 
         /** Unbekannte Felder werden ignoriert, fehlende oder unsinnige durch Standardwerte ersetzt. */
         fun decode(text: String?): AlarmConfig {
@@ -54,6 +63,9 @@ data class AlarmConfig(
                 sensitivity = Sensitivity.entries.firstOrNull { it.name == m["sensitivity"] } ?: d.sensitivity,
                 sound = m["sound"]?.toBooleanStrictOrNull() ?: d.sound,
                 heartRate = m["heartRate"]?.toBooleanStrictOrNull() ?: d.heartRate,
+                vibration = VibrationStyle.entries.firstOrNull { it.name == m["vibration"] } ?: d.vibration,
+                goalMinutes = m["goal"]?.toIntOrNull()?.takeIf { it in GOALS } ?: d.goalMinutes,
+                bedtimeReminder = m["bedtime"]?.toBooleanStrictOrNull() ?: d.bedtimeReminder,
                 updatedAt = m["updatedAt"]?.toLongOrNull() ?: d.updatedAt,
             )
         }

@@ -7,11 +7,13 @@ import android.content.Intent
 import android.os.Build
 import io.github.timofiedler.sleepalarm.core.AlarmConfig
 import io.github.timofiedler.sleepalarm.core.AlarmState
+import io.github.timofiedler.sleepalarm.core.Mood
 import io.github.timofiedler.sleepalarm.core.Phase
 import io.github.timofiedler.sleepalarm.core.Planner
 import io.github.timofiedler.sleepalarm.core.RingReason
 import io.github.timofiedler.sleepalarm.core.Schedule
 import io.github.timofiedler.sleepalarm.core.TestPlan
+import io.github.timofiedler.sleepalarm.glance.Glances
 import io.github.timofiedler.sleepalarm.log
 import io.github.timofiedler.sleepalarm.night.NightStore
 import io.github.timofiedler.sleepalarm.night.TrackingService
@@ -27,7 +29,7 @@ import java.util.concurrent.CopyOnWriteArraySet
 object AlarmEngine {
     const val SNOOZE_MS = 5 * Planner.MINUTE
 
-    private enum class Slot { DEADLINE, TEST, SNOOZE, WATCHDOG, TRACK }
+    private enum class Slot { DEADLINE, TEST, SNOOZE, WATCHDOG, TRACK, BEDTIME }
 
     private val listeners = CopyOnWriteArraySet<() -> Unit>()
     fun addListener(l: () -> Unit) { listeners += l }
@@ -48,6 +50,8 @@ object AlarmEngine {
         s.ringNow?.let { startRinging(context, store, it, s.ringDeadline, s.ringIsTest, now) }
         if (!TrackingService.sync(context, s.track) && cause != "alarm.TRACK") retrySoon(context, Slot.TRACK)
         WearSync.publishStatus(context, store.config, s.deadline, store.state.phase.name)
+        if (cause == "alarm.BEDTIME" && store.config.bedtimeReminder && s.track == null) Notifications.showBedtime(context, s.deadline)
+        Glances.refresh(context, s)
         notifyListeners()
     }
 
@@ -121,10 +125,18 @@ object AlarmEngine {
     /** Messung sofort beginnen statt erst kurz vor dem Weckfenster. */
     fun startNight(context: Context) {
         val deadline = preview(context).deadline ?: return
+        Notifications.cancelBedtime(context)
         updateState(context, "night-start") { it.copy(nightForDeadline = deadline) }
     }
 
     fun stopNight(context: Context) = updateState(context, "night-stop") { it.copy(nightForDeadline = 0) }
+
+    /** Morgendliche Einschätzung zur Nacht merken und mit ans Handy schicken. */
+    fun rateNight(context: Context, deadline: Long, mood: Mood) {
+        NightStore(context).event(deadline, "mood ${mood.name}")
+        WearSync.publishNight(context, deadline)
+        notifyListeners()
+    }
 
     fun cancelTest(context: Context) = updateState(context, "test-cancel") { it.copy(test = null) }
 
@@ -145,6 +157,7 @@ object AlarmEngine {
         set(context, Slot.SNOOZE, s.snooze)
         set(context, Slot.WATCHDOG, s.watchdog)
         set(context, Slot.TRACK, s.trackStart)
+        set(context, Slot.BEDTIME, s.reminder)
     }
 
     /**
@@ -163,7 +176,7 @@ object AlarmEngine {
         val op = PendingIntent.getBroadcast(context, slot.ordinal, intent, flags)
         if (at == null) { am.cancel(op); return }
         try {
-            if (slot == Slot.TRACK) {
+            if (slot == Slot.TRACK || slot == Slot.BEDTIME) {
                 am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, op)
             } else {
                 // setAlarmClock wird von Doze und App-Standby nie verzögert.

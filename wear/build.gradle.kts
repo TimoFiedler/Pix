@@ -17,6 +17,11 @@ android {
         versionCode = providers.gradleProperty("app.versionCode").get().toInt()
         versionName = providers.gradleProperty("app.versionName").get()
     }
+    // Schrift, Symbole und Formen teilen sich beide Apps
+    sourceSets.getByName("main") {
+        res.srcDir("../shared/res")
+        kotlin.srcDir("../shared/kotlin")
+    }
     buildTypes {
         release {
             isMinifyEnabled = true
@@ -32,7 +37,7 @@ android {
         }
     }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
-    buildFeatures { compose = true }
+    buildFeatures { compose = true; buildConfig = true }
     testOptions {
         unitTests.isIncludeAndroidResources = true
         // Robolectric lädt Android-Abbilder selbst nach, ebenfalls über den Spiegel
@@ -48,7 +53,12 @@ dependencies {
     implementation(platform(libs.compose.bom))
     implementation(libs.androidx.core)
     implementation(libs.androidx.activity.compose)
-    implementation(libs.wear.compose.material)
+    implementation(libs.wear.compose.material3)
+    implementation(libs.wear.compose.navigation)
+    implementation(libs.wear.tiles)
+    implementation(libs.wear.protolayout.material3)
+    implementation(libs.wear.complications)
+    implementation(libs.concurrent.futures)
     implementation(libs.wear.compose.foundation)
     implementation(libs.play.wearable)
     // Hebt die veraltete Version aus den Play-Diensten an; nötig für Berechtigungsabfragen.

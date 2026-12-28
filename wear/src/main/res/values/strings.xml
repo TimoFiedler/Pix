@@ -1,9 +1,13 @@
 <resources>
-    <string name="app_name">Sleep Alarm</string>
+    <string name="app_name">Pix</string>
     <string name="channel_ring">Wecker</string>
     <string name="channel_night">Schlafmessung</string>
-    <string name="night_running">Schlaf wird gemessen</string>
+    <string name="channel_bedtime">Schlafenszeit</string>
+    <string name="night_running">Pix misst deinen Schlaf</string>
     <string name="wake_up">Aufwachen!</string>
     <string name="snooze">Schlummern</string>
     <string name="stop">Aus</string>
+    <string name="tile_label">Pix</string>
+    <string name="tile_description">Nächster Wecker und „Gute Nacht"</string>
+    <string name="complication_label">Nächster Wecker</string>
 </resources>

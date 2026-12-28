@@ -6,8 +6,12 @@ import android.content.Intent
 
 /** Systemwecker ist abgelaufen. */
 class AlarmReceiver : BroadcastReceiver() {
-    override fun onReceive(context: Context, intent: Intent) =
-        AlarmEngine.evaluate(context, intent.action ?: "alarm")
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action == ACTION_GOOD_NIGHT) AlarmEngine.startNight(context)
+        else AlarmEngine.evaluate(context, intent.action ?: "alarm")
+    }
+
+    companion object { const val ACTION_GOOD_NIGHT = "good-night" }
 }
 
 /** Neustart, Update, Uhrzeit- oder Zeitzonenwechsel: Android hat Wecker gelöscht oder sie liegen falsch. */

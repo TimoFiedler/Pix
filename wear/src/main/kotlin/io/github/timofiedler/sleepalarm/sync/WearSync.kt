@@ -6,11 +6,13 @@ import com.google.android.gms.wearable.Asset
 import com.google.android.gms.wearable.DataEvent
 import com.google.android.gms.wearable.DataEventBuffer
 import com.google.android.gms.wearable.DataMapItem
+import com.google.android.gms.wearable.MessageEvent
 import com.google.android.gms.wearable.PutDataMapRequest
 import com.google.android.gms.wearable.Wearable
 import com.google.android.gms.wearable.WearableListenerService
 import io.github.timofiedler.sleepalarm.alarm.AlarmEngine
 import io.github.timofiedler.sleepalarm.alarm.Store
+import io.github.timofiedler.sleepalarm.alarm.Vibration
 import io.github.timofiedler.sleepalarm.core.AlarmConfig
 import io.github.timofiedler.sleepalarm.core.Sync
 import io.github.timofiedler.sleepalarm.log
@@ -45,8 +47,12 @@ object WearSync {
     }
 }
 
-/** Nimmt Einstellungen vom Handy entgegen. */
+/** Nimmt Einstellungen und Vibrationsproben vom Handy entgegen. */
 class ConfigListenerService : WearableListenerService() {
+    override fun onMessageReceived(event: MessageEvent) {
+        if (event.path == Sync.BUZZ) { log("BUZZ"); Vibration.preview(this, Store(this).config.vibration) }
+    }
+
     override fun onDataChanged(events: DataEventBuffer) {
         for (e in events) {
             if (e.type != DataEvent.TYPE_CHANGED || e.dataItem.uri.path != Sync.CONFIG) continue

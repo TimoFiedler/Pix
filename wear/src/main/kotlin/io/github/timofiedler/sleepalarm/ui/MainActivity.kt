@@ -15,12 +15,17 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import io.github.timofiedler.sleepalarm.BuildConfig
 import io.github.timofiedler.sleepalarm.alarm.AlarmEngine
 import io.github.timofiedler.sleepalarm.alarm.Notifications
 import io.github.timofiedler.sleepalarm.alarm.Store
+import io.github.timofiedler.sleepalarm.alarm.Vibration
 import io.github.timofiedler.sleepalarm.core.AlarmConfig
+import io.github.timofiedler.sleepalarm.core.NightStats
 import io.github.timofiedler.sleepalarm.core.Phase
+import io.github.timofiedler.sleepalarm.core.VibrationStyle
 import io.github.timofiedler.sleepalarm.log
+import io.github.timofiedler.sleepalarm.night.NightStore
 
 class MainActivity : ComponentActivity() {
     private var ui by mutableStateOf(UiState())
@@ -45,10 +50,25 @@ class MainActivity : ComponentActivity() {
             cancelTest = { AlarmEngine.cancelTest(this) },
             startNight = { AlarmEngine.startNight(this); askNotifications() },
             stopNight = { AlarmEngine.stopNight(this) },
+            previewVibration = { Vibration.preview(this, it) },
             fix = ::fix,
+            version = BuildConfig.VERSION_NAME,
         )
+        if (savedInstanceState == null) goodNight(intent)
         setContent { MainApp(ui, actions) }
     }
+
+    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); goodNight(intent) }
+
+    /** "Gute Nacht" auf der Kachel angetippt. */
+    private fun goodNight(i: Intent) {
+        // Aus der App-Übersicht geöffnet liefert Android den alten Aufruf noch einmal.
+        val replay = i.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+        if (i.getBooleanExtra(EXTRA_GOOD_NIGHT, false) && !replay) AlarmEngine.startNight(this)
+        i.removeExtra(EXTRA_GOOD_NIGHT)
+    }
+
+    companion object { const val EXTRA_GOOD_NIGHT = "goodNight" }
 
     override fun onResume() {
         super.onResume()
@@ -61,7 +81,7 @@ class MainActivity : ComponentActivity() {
 
     private fun load() {
         val store = Store(this)
-        ui = UiState(store.config, store.state, AlarmEngine.preview(this), problems())
+        ui = UiState(store.config, store.state, AlarmEngine.preview(this), problems(), NightStore(this).latest()?.let(NightStats::of))
     }
 
     private fun problems(): List<Problem> = buildList {
@@ -77,7 +97,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun askNotifications() {
-        if (Build.VERSION.SDK_INT >= 33 && !has(Manifest.permission.POST_NOTIFICATIONS) && ui.config.let { it.enabled || ui.testRunning }) {
+        if (Build.VERSION.SDK_INT >= 33 && !has(Manifest.permission.POST_NOTIFICATIONS) && (ui.config.enabled || ui.state.test != null)) {
             permission.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
     }
@@ -112,7 +132,7 @@ enum class Problem(val text: String, val hint: String = "Antippen zum Beheben") 
     NOTIFICATIONS("Benachrichtigungen erlauben"),
     FULL_SCREEN("Vollbild-Wecker erlauben"),
     EXACT("Exakte Wecker erlauben"),
-    OVERLAY("Weckbildschirm freischalten", "per ADB, siehe Anleitung"),
+    OVERLAY("Weckanzeige freigeben", "per ADB, siehe Anleitung"),
     PULSE("Körpersensoren erlauben"),
     PULSE_BACKGROUND("Puls immer erlauben"),
 }
@@ -123,5 +143,7 @@ class UiActions(
     val cancelTest: () -> Unit,
     val startNight: () -> Unit,
     val stopNight: () -> Unit,
+    val previewVibration: (VibrationStyle) -> Unit,
     val fix: (Problem) -> Unit,
+    val version: String = "",
 )

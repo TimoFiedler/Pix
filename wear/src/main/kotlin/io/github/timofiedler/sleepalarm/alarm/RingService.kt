@@ -5,7 +5,6 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
-import android.media.AudioAttributes
 import android.media.AudioManager
 import android.media.MediaPlayer
 import android.os.Build
@@ -14,9 +13,6 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
-import android.os.VibrationAttributes
-import android.os.VibrationEffect
-import android.os.Vibrator
 import androidx.core.app.ServiceCompat
 import io.github.timofiedler.sleepalarm.R
 import io.github.timofiedler.sleepalarm.core.Phase
@@ -32,7 +28,7 @@ class RingService : Service() {
     private var player: MediaPlayer? = null
     private var restoreVolume: Int? = null
     private var wakeLock: PowerManager.WakeLock? = null
-    private val vibrator by lazy { getSystemService(Vibrator::class.java) }
+    private var gentle = false
     private val audio by lazy { getSystemService(AudioManager::class.java) }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -63,6 +59,7 @@ class RingService : Service() {
         if (ringing) return
         ringing = true
         startedAt = SystemClock.elapsedRealtime()
+        gentle = reason == RingReason.SMART.name
         log("RING_START reason=$reason")
         wakeLock = getSystemService(PowerManager::class.java)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "sleepalarm:ring").apply { acquire(RING_TIMEOUT + 60_000) }
@@ -90,25 +87,11 @@ class RingService : Service() {
         if (!ringing) return
         val elapsed = SystemClock.elapsedRealtime() - startedAt
         if (elapsed >= RING_TIMEOUT) { AlarmEngine.ringTimeout(this); return }
-        vibrate((elapsed / 1000f / FULL_AFTER_S).coerceIn(0f, 1f))
+        // Früh geweckt wird sanft gesteigert, zur Weckzeit geht es gleich kräftig los.
+        val ramp = elapsed / FULL_AFTER_MS
+        Vibration.ring(this, Store(this).config.vibration, if (gentle) ramp else .5f + ramp)
         if (elapsed >= SOUND_DELAY - 50 && Store(this).config.sound) sound(elapsed)
         handler.postDelayed(::tick, TICK)
-    }
-
-    private fun vibrate(level: Float) {
-        val amp = (110 + 145 * level).toInt()
-        val on = (300 + 400 * level).toLong()
-        val timings = longArrayOf(0, on, 150, on, 700)
-        val effect = if (vibrator.hasAmplitudeControl())
-            VibrationEffect.createWaveform(timings, intArrayOf(0, amp, 0, amp, 0), 0)
-        else VibrationEffect.createWaveform(timings, 0)
-        try {
-            if (Build.VERSION.SDK_INT >= 33) {
-                vibrator.vibrate(effect, VibrationAttributes.createForUsage(VibrationAttributes.USAGE_ALARM))
-            } else {
-                @Suppress("DEPRECATION") vibrator.vibrate(effect, ALARM_AUDIO)
-            }
-        } catch (e: RuntimeException) { log("VIBRATE_FAILED", e) }
     }
 
     private fun sound(elapsed: Long) {
@@ -125,7 +108,7 @@ class RingService : Service() {
                 } catch (e: SecurityException) { log("VOLUME_FAILED", e) }
             }
             player = MediaPlayer().apply {
-                setAudioAttributes(ALARM_AUDIO)
+                setAudioAttributes(Vibration.ALARM_AUDIO)
                 resources.openRawResourceFd(R.raw.alarm).use { setDataSource(it) }
                 isLooping = true
                 setVolume(volume, volume)
@@ -143,7 +126,7 @@ class RingService : Service() {
         if (running === this) running = null
         ringing = false
         handler.removeCallbacksAndMessages(null)
-        vibrator.cancel()
+        Vibration.cancel(this)
         player?.release()
         restoreVolume?.let { runCatching { audio.setStreamVolume(AudioManager.STREAM_ALARM, it, 0) } }
         wakeLock?.takeIf { it.isHeld }?.release()
@@ -157,10 +140,8 @@ class RingService : Service() {
         private const val EXTRA_REASON = "reason"
         private const val TICK = 10_000L
         private const val SOUND_DELAY = 20_000L
-        private const val FULL_AFTER_S = 60f
+        private const val FULL_AFTER_MS = 40_000f
         private const val RING_TIMEOUT = 10 * Planner.MINUTE
-        private val ALARM_AUDIO: AudioAttributes = AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_ALARM).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()
 
         @Volatile private var running: RingService? = null
 

@@ -39,6 +39,10 @@ data class Schedule(
     val watchdog: Long? = null,
     /** Nächster Zeitpunkt für die Messung: Beginn, oder Umschalten am Anfang des Weckfensters. */
     val trackStart: Long? = null,
+    /** Empfohlene Schlafenszeit zur nächsten Klingelzeit; kann in der Vergangenheit liegen. */
+    val bedtime: Long? = null,
+    /** Erinnerung an die Schlafenszeit, falls gewünscht und noch nicht vorbei. */
+    val reminder: Long? = null,
     val ringNow: RingReason? = null,
     /** Deadline, zu der [ringNow] gehört. */
     val ringDeadline: Long = 0,
@@ -76,7 +80,12 @@ object Planner {
     fun plan(config: AlarmConfig, state: AlarmState, now: Long, zone: ZoneId): Schedule {
         val s = planWithoutWatchdog(config, state, now, zone)
         val next = if (s.ringNow != null) now else listOfNotNull(s.deadline, s.testDeadline, s.snooze).minOrNull()
-        return s.copy(watchdog = next?.plus(WATCHDOG))
+        val bedtime = s.deadline?.minus(config.goalMinutes * MINUTE)
+        return s.copy(
+            watchdog = next?.plus(WATCHDOG),
+            bedtime = bedtime,
+            reminder = bedtime?.takeIf { config.bedtimeReminder && it > now && state.nightForDeadline != s.deadline },
+        )
     }
 
     private fun planWithoutWatchdog(config: AlarmConfig, state: AlarmState, now: Long, zone: ZoneId): Schedule {

@@ -1,0 +1,7 @@
+<resources>
+    <!-- Wischen darf den klingelnden Wecker nicht verstecken. -->
+    <style name="Theme.Ring" parent="@android:style/Theme.DeviceDefault">
+        <item name="android:windowSwipeToDismiss">false</item>
+        <item name="android:windowBackground">@android:color/black</item>
+    </style>
+</resources>

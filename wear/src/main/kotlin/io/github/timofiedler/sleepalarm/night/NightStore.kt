@@ -17,6 +17,10 @@ class NightStore(context: Context) {
 
     fun read(deadline: Long): NightLog? = file(deadline).takeIf { it.exists() }?.let { NightLog.parse(it.readText()) }
 
+    /** Letzte echte Nacht mit Messwerten. */
+    fun latest(): NightLog? = all().asReversed().asSequence().mapNotNull { NightLog.parse(it.readText()) }
+        .firstOrNull { !it.plan.isTest && it.epochs.isNotEmpty() }
+
     /** Legt die Datei an oder setzt sie nach einem Abbruch fort. */
     fun open(plan: NightPlan) {
         if (!file(plan.deadline).exists()) {
