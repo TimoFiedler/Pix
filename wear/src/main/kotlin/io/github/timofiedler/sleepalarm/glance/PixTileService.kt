@@ -21,6 +21,7 @@ import androidx.wear.tiles.TileService
 import com.google.common.util.concurrent.ListenableFuture
 import io.github.timofiedler.sleepalarm.alarm.AlarmEngine
 import io.github.timofiedler.sleepalarm.core.Schedule
+import io.github.timofiedler.sleepalarm.log
 import io.github.timofiedler.sleepalarm.ui.MainActivity
 import io.github.timofiedler.sleepalarm.ui.formatDuration
 import io.github.timofiedler.sleepalarm.ui.formatTime
@@ -35,7 +36,7 @@ class PixTileService : TileService() {
             .setTileTimeline(TimelineBuilders.Timeline.fromLayoutElement(
                 pixTile(this, request.deviceConfiguration, AlarmEngine.preview(this), System.currentTimeMillis()),
             ))
-            .build(),
+            .build().also { log("TILE_SHOWN") },
     )
 
     override fun onTileResourcesRequest(request: RequestBuilders.ResourcesRequest): ListenableFuture<ResourceBuilders.Resources> =

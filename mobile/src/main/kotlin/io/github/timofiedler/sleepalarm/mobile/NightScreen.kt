@@ -3,18 +3,16 @@ package io.github.timofiedler.sleepalarm.mobile
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -29,9 +27,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextMeasurer
@@ -40,63 +40,97 @@ import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.timofiedler.sleepalarm.core.Mood
 import io.github.timofiedler.sleepalarm.core.NightLog
+import io.github.timofiedler.sleepalarm.core.NightStats
 import kotlin.math.abs
+import kotlin.math.ceil
 
 /** Bewegung und Puls untereinander mit gemeinsamer Zeitachse; bewusst keine zweite y-Achse. */
 @Composable
-fun NightScreen(n: NightLog, back: () -> Unit, share: () -> Unit) {
-    var touched by remember { mutableStateOf<Long?>(null) }
-    val dark = isSystemInDarkTheme()
-    val motion = if (dark) Color(0xFF338CED) else Color(0xFF257DE0)
-    val pulse = if (dark) Color(0xFFE76624) else Color(0xFFF47230)
-    Column(
-        Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Text(format(n.plan.deadline, "EEEE, d. MMMM"), style = MaterialTheme.typography.headlineSmall)
-        Text(summary(n))
-
-        val start = n.plan.trackStart; val end = maxOf(n.end, n.plan.deadline, start + 60_000)
-        val bars = remember(n) { bin(n.epochs.map { it.endMs to it.activity }, start, end, 90) }
-        Text("Bewegung", style = MaterialTheme.typography.titleMedium)
-        Text(
-            touched?.let { t -> "${format(t, "HH:mm")}: ${bars.minByOrNull { abs(it.first - t) }?.second?.toInt() ?: "–"} mg·s" }
-                ?: "Stärkste Bewegung je Abschnitt in mg·s, Weckfenster hinterlegt",
-            style = MaterialTheme.typography.bodySmall,
-        )
-        Plot("Bewegung über die Nacht", n, start, end, 0f, maxOf(200f, bars.maxOfOrNull { it.second } ?: 0f), touched, { touched = it }) { x, y ->
-            val w = maxOf(2f, size.width / 90 - 2.dp.toPx())
-            for ((t, v) in bars) if (v > 0) {
-                val top = y(v)
-                drawRoundRect(motion, Offset(x(t) - w / 2, top), Size(w, y(0f) - top), CornerRadius(minOf(w / 2, 4.dp.toPx())))
-            }
-        }
-
-        if (n.pulse.isNotEmpty()) {
-            Text("Puls", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.titleMedium)
-            Text(
-                touched?.let { t -> n.pulse.minByOrNull { abs(it.first - t) }!!.let { "${format(it.first, "HH:mm")}: ${it.second.toInt()} Schläge/min" } }
-                    ?: "Schläge pro Minute, ${n.pulse.minOf { it.second }.toInt()} bis ${n.pulse.maxOf { it.second }.toInt()}",
-                style = MaterialTheme.typography.bodySmall,
-            )
-            val lo = (n.pulse.minOf { it.second } - 5).coerceAtLeast(0f); val hi = n.pulse.maxOf { it.second } + 5
-            Plot("Puls über die Nacht", n, start, end, lo, hi, touched, { touched = it }) { x, y ->
-                val path = Path()
-                n.pulse.forEachIndexed { i, (t, v) ->
-                    // Lücken in der Messung nicht überbrücken
-                    if (i == 0 || t - n.pulse[i - 1].first > 15 * 60_000) path.moveTo(x(t), y(v)) else path.lineTo(x(t), y(v))
+fun NightScreen(n: NightLog, padding: PaddingValues, back: () -> Unit, share: () -> Unit) {
+    var touched by remember(n) { mutableStateOf<Long?>(null) }
+    val s = remember(n) { NightStats.of(n) }
+    val start = n.plan.trackStart; val end = maxOf(n.end, n.plan.deadline, start + 60_000)
+    val motion = MaterialTheme.colorScheme.primary
+    val pulse = MaterialTheme.colorScheme.tertiary
+    Page(format(n.plan.deadline, "EEE, d. MMMM"), padding) {
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                val tiles = listOfNotNull(
+                    Triple(R.drawable.ic_schedule, formatDuration(s.minutes), "gemessen"),
+                    Triple(R.drawable.ic_nights_stay, s.calmPercent?.let { "$it %" } ?: "–", "ruhig"),
+                    Triple(R.drawable.ic_directions_run, "${s.moves}", "Bewegungen"),
+                    s.pulseAverage?.let { Triple(R.drawable.ic_ecg_heart, "$it", "Puls im Mittel, tiefster ${s.pulseLowest}") },
+                    s.mood?.let { Triple(moodIcon(it), moodText(it), "so hast du dich gefühlt") },
+                    s.wokenAt?.let { Triple(R.drawable.ic_alarm_on, format(it, "HH:mm"), if (s.minutesEarly > 0) "${s.minutesEarly} min früher geweckt" else "zur Weckzeit geweckt") },
+                )
+                tiles.chunked(2).forEach { pair ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        pair.forEach { (icon, value, label) -> Box(Modifier.weight(1f)) { StatTile(icon, value, label) } }
+                        if (pair.size == 1) Box(Modifier.weight(1f))
+                    }
                 }
-                drawPath(path, pulse, style = Stroke(2.dp.toPx()))
-                if (n.pulse.size < 4) n.pulse.forEach { (t, v) -> drawCircle(pulse, 4.dp.toPx(), Offset(x(t), y(v))) }
             }
         }
-
-        Text("Verlauf", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.titleMedium)
-        n.events.forEach { (t, e) -> Text("${format(t, "HH:mm:ss")}  ${eventText(e)}", style = MaterialTheme.typography.bodyMedium) }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(share) { Text("Als CSV teilen") }
-            TextButton(back) { Text("Zurück") }
+        item {
+            PixCard {
+                val bars = remember(n) { bin(n.epochs.map { it.endMs to it.activity }, start, end, 90) }
+                Column {
+                    Text("Bewegung", style = MaterialTheme.typography.titleLarge)
+                    Text(
+                        touched?.let { t -> "${format(t, "HH:mm")}: ${bars.minByOrNull { abs(it.first - t) }?.second?.toInt() ?: "–"} mg·s" }
+                            ?: "In mg·s, Weckfenster hinterlegt. Tippen zeigt Werte.",
+                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Plot("Bewegung über die Nacht", n, start, end, 0f, (ceil(maxOf(200f, bars.maxOfOrNull { it.second } ?: 0f) / 200) * 200), touched, { touched = it }) { x, y ->
+                    val w = maxOf(2f, size.width / 90 - 2.dp.toPx())
+                    for ((t, v) in bars) if (v > 0) {
+                        val top = y(v)
+                        drawRoundRect(motion, Offset(x(t) - w / 2, top), Size(w, y(0f) - top), CornerRadius(minOf(w / 2, 4.dp.toPx())))
+                    }
+                }
+            }
+        }
+        if (n.pulse.isNotEmpty()) item {
+            PixCard {
+                Column {
+                    Text("Puls", style = MaterialTheme.typography.titleLarge)
+                    Text(
+                        touched?.let { t -> n.pulse.minByOrNull { abs(it.first - t) }!!.let { "${format(it.first, "HH:mm")}: ${it.second.toInt()} Schläge/min" } }
+                            ?: "Schläge pro Minute, ${n.pulse.minOf { it.second }.toInt()} bis ${n.pulse.maxOf { it.second }.toInt()}",
+                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                val lo = (n.pulse.minOf { it.second } - 5).coerceAtLeast(0f); val hi = n.pulse.maxOf { it.second } + 5
+                Plot("Puls über die Nacht", n, start, end, lo, hi, touched, { touched = it }) { x, y ->
+                    val path = Path()
+                    n.pulse.forEachIndexed { i, (t, v) ->
+                        // Lücken in der Messung nicht überbrücken
+                        if (i == 0 || t - n.pulse[i - 1].first > 15 * 60_000) path.moveTo(x(t), y(v)) else path.lineTo(x(t), y(v))
+                    }
+                    drawPath(path, pulse, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round))
+                    if (n.pulse.size < 4) n.pulse.forEach { (t, v) -> drawCircle(pulse, 4.dp.toPx(), Offset(x(t), y(v))) }
+                }
+            }
+        }
+        if (n.events.isNotEmpty()) item {
+            PixCard {
+                Text("Verlauf", style = MaterialTheme.typography.titleLarge)
+                n.events.forEach { (t, e) ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text(format(t, "HH:mm"), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                        Text(eventText(e), style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+            }
+        }
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(share) { Icon(painterResource(R.drawable.ic_share), null, Modifier.size(20.dp)); Text("  Als CSV teilen") }
+                TextButton(back) { Text("Zurück") }
+            }
         }
     }
 }
@@ -109,6 +143,8 @@ fun eventText(e: String): String = when {
     e == "snooze user" -> "Schlummern"
     e == "dismiss user" -> "Ausgeschaltet"
     e.endsWith(" timeout") -> "Keine Reaktion"
+    e.startsWith("mood ") -> Mood.entries.firstOrNull { "mood ${it.name}" == e }?.let { "Gefühlt: ${moodText(it)}" } ?: e
+    e == "dismiss expired" -> "Abgebrochen, Uhr war zu lange aus"
     e.startsWith("battery ") -> "Messung beendet, Akku bei ${e.removePrefix("battery ")} %"
     else -> e
 }

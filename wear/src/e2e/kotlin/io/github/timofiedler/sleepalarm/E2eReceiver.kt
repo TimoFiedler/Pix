@@ -5,6 +5,9 @@ import android.content.Context
 import android.content.Intent
 import android.os.Process
 import io.github.timofiedler.sleepalarm.alarm.AlarmEngine
+import io.github.timofiedler.sleepalarm.alarm.AlarmReceiver
+import io.github.timofiedler.sleepalarm.alarm.Vibration
+import io.github.timofiedler.sleepalarm.core.VibrationStyle
 import java.time.LocalDateTime
 
 /** Fernsteuerung für scripts/e2e.sh. Nur im Build-Typ "e2e" enthalten, nie im Release. */
@@ -22,6 +25,14 @@ class E2eReceiver : BroadcastReceiver() {
             "pulse-on" -> AlarmEngine.updateConfig(context) { it.copy(heartRate = true) }
             "pulse-off" -> AlarmEngine.updateConfig(context) { it.copy(heartRate = false) }
             "night" -> AlarmEngine.startNight(context)
+            // Schlafenszeit in ein bis zwei Minuten: Wecker fünf Stunden danach
+            "bedtime" -> {
+                val t = LocalDateTime.now().plusMinutes(5 * 60 + 2)
+                AlarmEngine.updateConfig(context) { it.copy(enabled = true, hour = t.hour, minute = t.minute, days = 127, windowMinutes = 0, goalMinutes = 300, bedtimeReminder = true) }
+            }
+            "good-night" -> AlarmReceiver().onReceive(context, Intent(AlarmReceiver.ACTION_GOOD_NIGHT))
+            "bedtime-off" -> AlarmEngine.updateConfig(context) { it.copy(bedtimeReminder = false) }
+            "buzz" -> Vibration.preview(context, VibrationStyle.STRONG)
             "dismiss" -> AlarmEngine.dismiss(context)
             "snooze" -> AlarmEngine.snooze(context)
             "kill" -> Process.killProcess(Process.myPid())

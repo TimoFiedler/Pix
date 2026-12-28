@@ -21,9 +21,11 @@ tap() {
 }
 
 adb shell am start -W -n $PKG/.mobile.MainActivity
-expect "Noch keine Verbindung"; expect "Empfindlichkeit"
-tap 45; expect "Bitte die App auf der Uhr"
-tap 06:30; expect "Speichern"; tap Speichern
+expect "Noch keine Verbindung zur Uhr"; expect "Früh wecken"
+tap 45; expect "bis 45 min vorher"
+tap 06:30; expect "Speichern"; tap Speichern; expect "Spätestens"
+tap Schlaf; expect "Noch keine Nacht"
+tap Uhr; expect "Uhr vibrieren lassen"; tap "Uhr vibrieren lassen"; tap Herzschlag; expect "Doppelschlag"
 adb shell am force-stop $PKG; adb shell am start -W -n $PKG/.mobile.MainActivity; expect "Noch keine Verbindung"
 if adb logcat -d -b crash | grep -q "Process: $PKG"; then adb logcat -d -b crash | tail -40; exit 1; fi
 echo "BESTANDEN Handy-Starttest"

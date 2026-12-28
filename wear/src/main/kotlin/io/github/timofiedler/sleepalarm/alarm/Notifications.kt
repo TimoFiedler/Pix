@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import androidx.core.app.NotificationCompat
 import io.github.timofiedler.sleepalarm.R
+import io.github.timofiedler.sleepalarm.log
 import io.github.timofiedler.sleepalarm.ui.MainActivity
 import io.github.timofiedler.sleepalarm.ui.RingActivity
 import io.github.timofiedler.sleepalarm.ui.formatTime
@@ -50,6 +51,7 @@ object Notifications {
             .setTimeoutAfter(2 * 60 * 60_000)
             .build()
         c.getSystemService(NotificationManager::class.java).notify(BEDTIME_ID, n)
+        log("BEDTIME_SHOWN")
     }
 
     fun cancelBedtime(c: Context) = c.getSystemService(NotificationManager::class.java).cancel(BEDTIME_ID)

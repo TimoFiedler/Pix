@@ -64,6 +64,8 @@ dependencies {
     // Hebt die veraltete Version aus den Play-Diensten an; nötig für Berechtigungsabfragen.
     constraints { implementation(libs.androidx.fragment) }
     testImplementation(libs.junit)
+    debugImplementation(libs.wear.tiles.renderer) // nur zum Zeichnen der Kachel im Test
+    debugImplementation(libs.guava) // vom Renderer verlangt
     testImplementation(libs.robolectric)
     testImplementation(libs.androidx.test.core)
     testImplementation(platform(libs.compose.bom))

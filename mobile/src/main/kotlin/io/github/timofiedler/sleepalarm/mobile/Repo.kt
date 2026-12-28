@@ -48,6 +48,18 @@ class Repo(context: Context) {
             .addOnFailureListener { Log.w(TAG, "senden", it); onError("Senden fehlgeschlagen: ${it.message}") }
     }
 
+    /** Uhr kurz vibrieren lassen; [done] meldet das Ergebnis in Worten. */
+    fun buzz(done: (String) -> Unit) {
+        Wearable.getNodeClient(app).connectedNodes.addOnSuccessListener { nodes ->
+            if (nodes.isEmpty()) { done("Uhr nicht erreichbar"); return@addOnSuccessListener }
+            nodes.forEach { n ->
+                Wearable.getMessageClient(app).sendMessage(n.id, Sync.BUZZ, null)
+                    .addOnSuccessListener { done("${n.displayName} vibriert") }
+                    .addOnFailureListener { done("Uhr hat nicht geantwortet") }
+            }
+        }.addOnFailureListener { done("Keine Verbindung zur Uhr") }
+    }
+
     /** Beim Öffnen alles abholen, was ankam, während die App nicht lief. */
     fun refresh() {
         client().dataItems.addOnSuccessListener { items ->
@@ -75,6 +87,7 @@ class Repo(context: Context) {
     fun onStatus(config: String, deadline: Long) {
         prefs.edit().putString("watch", config).putLong("deadline", deadline).apply()
         changed()
+        PixWidget.update(app)
     }
 
     fun onNight(deadline: Long, text: String) {
@@ -82,6 +95,7 @@ class Repo(context: Context) {
         dir.mkdirs()
         File(dir, "$deadline.csv").writeText(text)
         changed()
+        PixWidget.update(app)
     }
 
     fun nights(): List<NightLog> = files().mapNotNull { NightLog.parse(it.readText()) }

@@ -1,5 +1,7 @@
 package io.github.timofiedler.sleepalarm.mobile
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.os.Bundle
 import android.widget.Toast
@@ -22,14 +24,25 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            PhoneApp(ui, change = { f -> repo.change(f) { toast(it) } }, share = ::share)
+            PixTheme { PhoneApp(ui, actions) }
         }
     }
 
     override fun onResume() { super.onResume(); Repo.addListener(reload); reload(); repo.refresh() }
     override fun onPause() { Repo.removeListener(reload); super.onPause() }
 
-    private fun load() = UiState(repo.shown, repo.watchConfig != null, repo.pending, repo.watchDeadline, repo.nights())
+    private val actions = PhoneActions(
+        change = { f -> repo.change(f) { toast(it) } },
+        buzz = { repo.buzz(::toast) },
+        share = ::share,
+        copyCommand = {
+            getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("ADB", ADB_COMMAND))
+            toast("Befehl kopiert")
+        },
+        version = BuildConfig.VERSION_NAME,
+    )
+
+    private fun load() = UiState(repo.shown, repo.watchConfig != null, repo.pending, repo.watchDeadline, repo.nights().filter { !it.plan.isTest })
 
     private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_LONG).show()
 
@@ -40,5 +53,9 @@ class MainActivity : ComponentActivity() {
         startActivity(Intent.createChooser(
             Intent(Intent.ACTION_SEND).setType("text/csv").putExtra(Intent.EXTRA_STREAM, uri)
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Nacht exportieren"))
+    }
+
+    private companion object {
+        const val ADB_COMMAND = "adb shell appops set io.github.timofiedler.sleepalarm SYSTEM_ALERT_WINDOW allow"
     }
 }

@@ -3,10 +3,16 @@ package io.github.timofiedler.sleepalarm.mobile
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.view.View
+import android.widget.FrameLayout
+import android.widget.TextView
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
 import io.github.timofiedler.sleepalarm.core.*
 import org.junit.Assert.*
 import org.junit.Rule
@@ -15,6 +21,9 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import java.io.File
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.ZoneId
 import kotlin.random.Random
 
 @RunWith(RobolectricTestRunner::class)
@@ -24,6 +33,8 @@ class PhoneTest {
     private val app = RuntimeEnvironment.getApplication()
 
     private fun save(name: String) {
+        rule.mainClock.advanceTimeBy(1_000); rule.waitForIdle()
+        view.invalidate(); rule.waitForIdle()
         val f = File("build/screens/$name.png").apply { parentFile!!.mkdirs() }
         val b = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
         rule.runOnUiThread { view.draw(Canvas(b)) }
@@ -31,29 +42,66 @@ class PhoneTest {
     }
 
     /** Erfundene Beispielnacht, nur für die Darstellung. */
-    private fun sample(): NightLog {
-        val dl = 1_772_000_000_000L; val start = dl - 8 * 3_600_000L; val r = Random(3)
-        val plan = NightPlan(start, dl - 30 * 60_000, dl, false)
-        val e = (1..940).map { Epoch(start + it * 30_000L, if (r.nextInt(18) == 0) r.nextFloat() * 700 else r.nextFloat() * 8) }
-        val h = (1..95).map { (start + it * 300_000L) to (54f + 5 * kotlin.math.sin(it / 9f) + r.nextFloat() * 4) }
-        val end = start + 940 * 30_000L
-        return NightLog(plan, e, h, listOf(end to "smart moves=2", end to "ring SMART", end + 40_000 to "dismiss user"))
+    private fun sample(day: Int = 0, hours: Double = 7.6): NightLog {
+        val dl = LocalDate.now().atTime(6, 30 + day % 3 * 7).minusDays(day.toLong()).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        val start = dl - (hours * 3_600_000L).toLong(); val r = Random(day + 3)
+        val count = ((hours * 60 - 15) * 2).toInt(); val end = start + count * 30_000L
+        val e = (1..count).map { Epoch(start + it * 30_000L, if (r.nextInt(if (it / 80 % 3 == 0) 14 else 45) == 0) 60 + r.nextFloat() * 600 else r.nextFloat() * 8) }
+        val h = (1..count / 10).map { (start + it * 300_000L) to (54f + 5 * kotlin.math.sin(it / 9f) + r.nextFloat() * 4) }
+        return NightLog(NightPlan(start, dl - 30 * 60_000, dl, false), e, h,
+            listOf(end to "smart moves=2", end to "ring SMART", end + 40_000 to "dismiss user", end + 50_000 to "mood ${Mood.entries[(day + 2) % 3]}"))
     }
 
-    @Test fun `Startseite und Nacht`() {
-        val ui = UiState(AlarmConfig(enabled = true), true, false, System.currentTimeMillis() + 3_600_000, listOf(sample()))
-        var changed: AlarmConfig? = null
-        rule.setContent { view = LocalView.current; PhoneApp(ui, { changed = it(ui.config) }, {}) }
-        save("home")
-        rule.onNodeWithText("45").performClick()
-        assertEquals(45, changed!!.windowMinutes)
+    private val week = listOf(sample(0), sample(1, 6.4), sample(2, 8.2), sample(4, 7.0), sample(5, 5.5))
+    private val ui = UiState(AlarmConfig(enabled = true, days = AlarmConfig.WORKDAYS), true, false, System.currentTimeMillis() + 7 * 3_600_000, week)
+    private var changed: AlarmConfig? = null
+    private var buzzed = 0
+    private val actions = PhoneActions({ changed = it(ui.config) }, { buzzed++ }, {}, {}, "0.2.0")
+
+    private fun show(state: UiState = ui, dark: Boolean = false) = rule.setContent {
+        view = LocalView.current; PixTheme(dark, dynamic = false) { PhoneApp(state, actions) }
+    }
+
+    @Test fun `Wecker bedienen`() {
+        show(); save("alarm")
         rule.onNodeWithText("Von der Uhr bestätigt").assertExists()
+        rule.onNodeWithContentDescription("Samstag").performClick(); assertTrue(changed!!.ringsOn(DayOfWeek.SATURDAY))
+        rule.onNodeWithText("45").performClick(); assertEquals(45, changed!!.windowMinutes)
+        rule.onNodeWithText("06:30").performClick(); rule.onNodeWithText("Speichern").performClick(); assertEquals(6, changed!!.hour)
     }
 
-    @Test fun `Nachtansicht`() {
-        rule.setContent { view = LocalView.current; androidx.compose.material3.MaterialTheme { androidx.compose.material3.Surface { NightScreen(sample(), {}, {}) } } }
-        rule.waitForIdle(); save("night")
-        rule.onNodeWithText("Leichter Schlaf erkannt (moves=2)", substring = true).assertExists()
+    @Test fun `ohne Verbindung und dunkel`() {
+        show(UiState(), dark = true); save("alarm_off")
+        rule.onNodeWithText("Noch keine Verbindung zur Uhr").assertExists()
+        rule.onNodeWithText("Schlaf").performClick(); rule.onNodeWithText("Noch keine Nacht").assertExists(); save("sleep_empty")
+    }
+
+    @Test fun `Uhr vibrieren lassen`() {
+        show(); rule.onNodeWithText("Uhr").performClick(); save("watch")
+        rule.onNodeWithText("Uhr vibrieren lassen").performClick(); assertEquals(1, buzzed)
+        rule.onNodeWithText("Herzschlag").performClick(); assertEquals(VibrationStyle.HEARTBEAT, changed!!.vibration)
+    }
+
+    @Test fun `Schlafuebersicht und Nacht`() {
+        show(dark = true); rule.onNodeWithText("Schlaf").performClick(); save("sleep_dark")
+        rule.onNodeWithText("Letzte 7 Tage").assertExists()
+        rule.onNodeWithText("min früher", substring = true).performClick(); save("night_dark")
+        rule.onRoot().performTouchInput { swipeUp() }; save("night_dark2")
+        rule.onNodeWithText("Bewegungen").assertExists()
+    }
+
+    @Test fun `Uebersicht hell`() { show(); rule.onNodeWithText("Schlaf").performClick(); save("sleep") }
+
+    @Test fun `Widget zeigt Weckzeit und letzte Nacht`() {
+        val repo = Repo(app); val now = System.currentTimeMillis()
+        val empty = PixWidget.views(app).apply(app, FrameLayout(app))
+        assertEquals("Kein Wecker", empty.findViewById<TextView>(R.id.day).text)
+        repo.onStatus(AlarmConfig(enabled = true).encode(), now + 3_600_000); repo.onNight(100, NightLog.header(NightPlan(0, 50, 100, false)) + "\n" + NightLog.epoch(Epoch(3_600_000, 3f)))
+        val v = PixWidget.views(app, now).apply(app, FrameLayout(app))
+        assertEquals(format(now + 3_600_000, "HH:mm"), v.findViewById<TextView>(R.id.time).text)
+        assertEquals("Letzte Nacht: 1 h", v.findViewById<TextView>(R.id.night).text)
+        view = v; v.measure(View.MeasureSpec.makeMeasureSpec(480, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(280, View.MeasureSpec.EXACTLY)); v.layout(0, 0, 480, 280)
+        save("widget")
     }
 
     @Test fun `Aenderung gilt erst nach Bestaetigung der Uhr`() {

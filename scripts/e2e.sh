@@ -224,6 +224,32 @@ t_night_killed() { # Gemessene Nacht: Messdienst stirbt und kommt wieder, Wecker
   wait_log "RING_START reason=(DEADLINE|SMART)" 130 || return 1; sleep 2; check_ringing
 }
 
+t_buzz() { # "Uhr vibrieren lassen" vom Handy: muss auch aus dem Hintergrund spürbar sein
+  adb shell input keyevent KEYCODE_HOME; sleep 1; cmd buzz; sleep 1
+  vibrating || { say "keine Vibration aus dem Hintergrund"; adb shell dumpsys vibrator_manager | cut -c1-200 | head -40; return 1; }
+  sleep 8; ! vibrating || { say "Probe hört nicht auf"; return 1; }
+}
+
+t_bedtime() { # Schlafenszeit-Erinnerung erscheint, "Gute Nacht" startet die Messung und räumt sie weg
+  adb shell input keyevent KEYCODE_HOME; still; cmd bedtime
+  wait_log "BEDTIME_SHOWN" 140 || return 1; sleep 1
+  adb shell dumpsys notification --noredact | grep -q "channel=bedtime" || { say "Meldung fehlt"; return 1; }
+  no_log "RING_START" || return 1
+  cmd good-night; wait_log "TRACK_START .*test=false" 15 || return 1; sleep 1
+  ! adb shell dumpsys notification --noredact | grep "NotificationRecord" | grep -q "channel=bedtime" || { say "Meldung bleibt stehen"; return 1; }
+  cmd bedtime-off
+}
+
+t_tile() { # Kachel lässt sich hinzufügen und anzeigen
+  local op="am broadcast -a com.google.android.wearable.app.DEBUG_SURFACE --es operation"
+  cmd alarm --ei min 3000
+  adb shell "$op add-tile --ecn component $PKG/io.github.timofiedler.sleepalarm.glance.PixTileService" | tee "$OUT/tile.txt"
+  local index; index=$(grep -oE "Index=\[[0-9]+" "$OUT/tile.txt" | grep -oE "[0-9]+"); say "Kachel an Position ${index:-?}"
+  adb shell "$op show-tile --ei index ${index:-0}" >/dev/null
+  wait_log "TILE_SHOWN" 20 || return 1; sleep 3; shot tile
+  if adb logcat -d -b crash | grep -q "Process: $PKG"; then say "Absturz"; return 1; fi
+}
+
 adb install -r -g "$APK" >/dev/null || { echo "Installation fehlgeschlagen"; exit 1; }
 adb shell am start -W -n $PKG/.ui.MainActivity | grep -E "Status|TotalTime"; sleep 4; shot main
 pid=$(adb shell pidof $PKG); [ -n "$pid" ] || { echo "App startet nicht"; adb logcat -d -b crash | tail -40; exit 1; }
