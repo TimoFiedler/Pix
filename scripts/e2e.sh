@@ -111,6 +111,7 @@ screen_case() {
 }
 t_screen() { # Weckbildschirm erscheint von selbst, wenn "Über anderen Apps einblenden" erteilt ist
   local rc=0 d l
+  adb shell appops set $PKG SYSTEM_ALERT_WINDOW deny; sleep 12 # Schonfrist nach der letzten eigenen Anzeige abwarten
   say "Ohne Overlay-Berechtigung (nur zur Information):"
   for d in an aus; do for l in nein ja; do screen_case $d $l || true; done; done
   adb shell appops set $PKG SYSTEM_ALERT_WINDOW allow
@@ -200,9 +201,14 @@ t_motion() { # Schnelltest mit Bewegung: vor dem Fenster ignoriert, im Fenster f
 t_pulse() { # Pulsmessung im Messdienst (Schnelltest mit virtuellem Sensor)
   adb shell pm grant $PKG android.permission.BODY_SENSORS
   adb shell pm grant $PKG android.permission.BODY_SENSORS_BACKGROUND 2>/dev/null
-  still; adb emu sensor set heart-rate 57; adb emu sensor get heart-rate; cmd pulse-on; cmd test --ei window 60 --ei deadline 70
-  wait_log "PULSE bpm=57" 45 || { adb emu sensor status | tail -30; return 1; }
-  wait_log "RING_START reason=TEST" 60; local rc=$?; cmd pulse-off; return $rc
+  still; cmd pulse-on; cmd test --ei window 60 --ei deadline 70
+  # Der virtuelle Sensor meldet nur Änderungen: Puls laufend zwischen 56 und 58 schwanken lassen
+  (while :; do for b in 56 57 58 57; do adb emu sensor set heart-rate $b; sleep 0.7; done; done) >/dev/null 2>&1 &
+  local feeder=$! rc=0
+  wait_log "PULSE bpm=5[678]" 45 || { rc=1; adb emu sensor get heart-rate; adb shell dumpsys sensorservice | grep -iE -A6 "heart" | head -30; }
+  kill $feeder; wait $feeder 2>/dev/null
+  wait_log "RING_START reason=TEST" 60 || rc=1
+  cmd pulse-off; return $rc
 }
 
 t_smart_then_killed() { # Früh geweckt, nicht reagiert, Prozess stirbt: es muss weiterklingeln
