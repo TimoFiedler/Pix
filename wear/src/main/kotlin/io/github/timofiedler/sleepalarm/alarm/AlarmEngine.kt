@@ -40,6 +40,7 @@ object AlarmEngine {
     fun evaluate(context: Context, cause: String) {
         val now = System.currentTimeMillis()
         val store = Store(context)
+        if (Planner.expired(store.state, now)) { dismiss(context, "expired"); return }
         val s = Planner.plan(store.config, store.state, now, ZoneId.systemDefault())
         // Erst Systemwecker stellen, dann klingeln: Scheitert das Klingeln, greift der Kontrollwecker.
         arm(context, s)

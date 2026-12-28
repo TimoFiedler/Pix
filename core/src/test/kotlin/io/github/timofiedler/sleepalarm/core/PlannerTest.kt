@@ -87,8 +87,13 @@ class PlannerTest {
         val st = Planner.snoozed(Planner.ringing(AlarmState(), dl, false, dl), dl, 5 * Planner.MINUTE)
         assertNull(plan(cfg, st, "2026-03-10T06:33").ringNow)
         assertEquals(RingReason.SNOOZE, plan(cfg, st, "2026-03-10T06:35").ringNow)
-        // Neustart lange danach: Schlummern geht nicht verloren
-        assertEquals(RingReason.SNOOZE, plan(cfg, st, "2026-03-10T08:35").ringNow)
+        // Neustart danach: Schlummern geht eine Stunde lang nicht verloren
+        assertEquals(RingReason.SNOOZE, plan(cfg, st, "2026-03-10T07:35").ringNow)
+        assertFalse(Planner.expired(st, t("2026-03-10T07:35")))
+        // Uhr war aus und kommt erst abends ans Ladegerät: nicht mehr klingeln
+        assertTrue(Planner.expired(st, t("2026-03-10T20:00")))
+        assertTrue(Planner.expired(Planner.ringing(AlarmState(), dl, false, dl), t("2026-03-10T20:00")))
+        assertFalse(Planner.expired(AlarmState(), t("2026-03-10T20:00")))
     }
 
     @Test fun `Schlummern vor der Deadline endet spaetestens an der Deadline`() {

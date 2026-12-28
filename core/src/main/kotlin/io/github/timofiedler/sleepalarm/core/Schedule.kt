@@ -128,6 +128,10 @@ object Planner {
         return s
     }
 
+    /** Klingeln oder Schlummern, das durch eine lange ausgeschaltete Uhr sinnlos geworden ist. */
+    fun expired(s: AlarmState, now: Long): Boolean =
+        s.phase != Phase.IDLE && now > maxOf(s.activeDeadline, s.ringStartedAt, s.snoozeUntil) + GRACE
+
     // --- Zustandsübergänge ---
 
     fun ringing(state: AlarmState, deadline: Long, isTest: Boolean, now: Long): AlarmState = state.copy(
