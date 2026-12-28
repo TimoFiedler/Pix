@@ -43,6 +43,14 @@ vibrating() { adb shell dumpsys vibrator_manager | grep -A25 -iE "current ?vibra
 ring_fg() { adb shell dumpsys activity services $PKG | grep -A40 RingService | grep -q "isForeground=true"; }
 ring_visible() { adb shell dumpsys activity activities | grep -E "ResumedActivity|topResumed" | grep -q RingActivity; }
 
+screen_info() {
+  adb shell dumpsys activity activities | grep -E "ResumedActivity|topResumed|RingActivity|mSleeping" | head -12
+  adb shell dumpsys power | grep -E "mWakefulness=|mHoldingDisplay" | head
+  adb shell dumpsys notification --noredact | grep -A30 "pkg=$PKG" | grep -E "NotificationRecord|fullscreen|importance=|flags=" | head
+  adb shell cmd appops get $PKG USE_FULL_SCREEN_INTENT
+  adb logcat -d | grep -iE "background activity|BAL_|fullscreen|full.screen|RingActivity" | tail -25
+}
+
 check_ringing() {
   local ok=0
   ring_fg || { say "RingService nicht im Vordergrund"; ok=1; }
@@ -68,7 +76,7 @@ t_deadline() { # Notfallwecker klingelt pünktlich, sichtbar, lässt sich schlum
   local now; now=$(adb shell date +%s%3N | tr -d '\r'); say "Verzögerung höchstens $((now - dl)) ms"
   ((now - dl < 10000)) || return 1
   sleep 3; check_ringing || return 1
-  shot ring; ring_visible || { say "Weckbildschirm nicht sichtbar"; return 1; }
+  shot ring; ring_visible || { say "Weckbildschirm nicht sichtbar"; screen_info; return 1; }
   wait_log "RING_SOUND" 30 || return 1
   cmd snooze; wait_log "SNOOZE cause=user" 5 || return 1; wait_log "RING_STOP" 5 || return 1
   sleep 1; ! vibrating || { say "vibriert nach Schlummern weiter"; return 1; }
@@ -87,7 +95,11 @@ t_doze() { # Tiefer Ruhezustand
   cmd alarm --ei min 15; sleep 2
   adb shell dumpsys battery unplug; adb shell input keyevent KEYCODE_SLEEP; sleep 2
   adb shell dumpsys deviceidle force-idle deep
-  local st; st=$(adb shell dumpsys deviceidle get deep | tr -d '\r'); say "Doze: $st"
+  # Der Emulator springt gern kurz in ein Wartungsfenster; weiterschalten, bis er wirklich schläft.
+  local st i; for i in 1 2 3 4 5 6; do
+    st=$(adb shell dumpsys deviceidle get deep | tr -d '\r'); say "Doze: $st"
+    [ "$st" = IDLE ] && break; adb shell dumpsys deviceidle step deep; sleep 1
+  done
   [ "$st" = IDLE ] || return 1
   wait_log "RING_START reason=DEADLINE" 90 || return 1; sleep 2; check_ringing
 }
@@ -171,7 +183,7 @@ pid=$(adb shell pidof $PKG); [ -n "$pid" ] || { echo "App startet nicht"; adb lo
 
 for t in "$@"; do
   echo "::group::$t"; reset; start=$SECONDS
-  if "t_$t"; then r=BESTANDEN; else r=FEHLER; FAILED+=("$t"); adb logcat -d -b crash | tail -30; logs | tail -40; fi
+  if "t_$t"; then r=BESTANDEN; else r=FEHLER; FAILED+=("$t"); adb logcat -d -b crash | grep -A25 "Process: $PKG"; logs | tail -40; fi
   logs > "$OUT/$t.log"
   echo "::endgroup::"; echo "$r $t ($((SECONDS - start)) s)" | tee -a "$OUT/ergebnis.txt"
 done

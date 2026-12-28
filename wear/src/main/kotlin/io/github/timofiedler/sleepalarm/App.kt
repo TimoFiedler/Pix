@@ -1,6 +1,8 @@
 package io.github.timofiedler.sleepalarm
 
 import android.app.Application
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import io.github.timofiedler.sleepalarm.alarm.AlarmEngine
 import io.github.timofiedler.sleepalarm.alarm.Notifications
@@ -13,7 +15,8 @@ class App : Application() {
     override fun onCreate() {
         super.onCreate()
         Notifications.createChannels(this)
-        // Bei jedem Prozessstart prüfen: gestellte Wecker werden erneuert, Verpasstes nachgeholt.
-        AlarmEngine.evaluate(this, "app-start")
+        // Bei jedem Prozessstart prüfen. Verzögert, damit der auslösende Empfänger zuerst drankommt:
+        // Nur in ihm (Wecker, Neustart) erlaubt Android den Start des Klingeldienstes aus dem Hintergrund.
+        Handler(Looper.getMainLooper()).postDelayed({ AlarmEngine.evaluate(this, "app-start") }, 3_000)
     }
 }
