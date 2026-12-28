@@ -10,7 +10,8 @@ permissions:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # Emulator-Ergebnisse älterer Stände nicht verlieren: neue Läufe warten.
+  cancel-in-progress: false
 
 jobs:
   build:
