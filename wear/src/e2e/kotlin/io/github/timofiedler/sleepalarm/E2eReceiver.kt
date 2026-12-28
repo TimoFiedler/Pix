@@ -14,7 +14,7 @@ class E2eReceiver : BroadcastReceiver() {
             // Weckzeit hat Minutenauflösung: nächste volle Minute, die mindestens "min" Sekunden entfernt ist.
             "alarm" -> {
                 val t = LocalDateTime.now().plusSeconds(intent.getIntExtra("min", 30) + 60L)
-                AlarmEngine.updateConfig(context) { it.copy(enabled = true, hour = t.hour, minute = t.minute, days = 127) }
+                AlarmEngine.updateConfig(context) { it.copy(enabled = true, hour = t.hour, minute = t.minute, days = 127, windowMinutes = intent.getIntExtra("early", 0)) }
             }
             "off" -> AlarmEngine.updateConfig(context) { it.copy(enabled = false) }
             "test" -> AlarmEngine.startTest(context, intent.getIntExtra("window", 60) * 1000L, intent.getIntExtra("deadline", 180) * 1000L)

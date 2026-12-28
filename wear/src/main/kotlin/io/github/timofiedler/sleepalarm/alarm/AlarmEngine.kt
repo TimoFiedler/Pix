@@ -46,7 +46,7 @@ object AlarmEngine {
         arm(context, s)
         log("EVALUATE cause=$cause phase=${store.state.phase} deadline=${s.deadline} test=${s.testDeadline} snooze=${s.snooze} watchdog=${s.watchdog} ring=${s.ringNow}")
         s.ringNow?.let { startRinging(context, store, it, s.ringDeadline, s.ringIsTest, now) }
-        TrackingService.sync(context, s.track)
+        if (!TrackingService.sync(context, s.track) && cause != "alarm.TRACK") retrySoon(context, Slot.TRACK)
         WearSync.publishStatus(context, store.config, s.deadline, store.state.phase.name)
         notifyListeners()
     }
@@ -65,7 +65,7 @@ object AlarmEngine {
             store.save(store.config, Planner.ringing(store.state, deadline, isTest, now))
             NightStore(c).event(deadline, "ring $reason")
         }
-        RingService.start(c, reason)
+        if (!RingService.start(c, reason)) retrySoon(c, Slot.WATCHDOG)
     }
 
     @Synchronized
@@ -145,6 +145,15 @@ object AlarmEngine {
         set(context, Slot.SNOOZE, s.snooze)
         set(context, Slot.WATCHDOG, s.watchdog)
         set(context, Slot.TRACK, s.trackStart)
+    }
+
+    /**
+     * Android verbietet Dienststarts aus dem Hintergrund, z. B. wenn die Einstellung vom Handy kommt.
+     * Aus einem exakten Systemwecker heraus sind sie erlaubt, also gleich einen stellen.
+     */
+    private fun retrySoon(context: Context, slot: Slot) {
+        log("RETRY slot=$slot")
+        set(context, slot, System.currentTimeMillis() + 3_000)
     }
 
     private fun set(context: Context, slot: Slot, at: Long?) {

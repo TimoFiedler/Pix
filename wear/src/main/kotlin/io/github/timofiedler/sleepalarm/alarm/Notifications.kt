@@ -14,14 +14,16 @@ import io.github.timofiedler.sleepalarm.ui.RingActivity
 object Notifications {
     const val RING_ID = 1
     const val NIGHT_ID = 2
-    private const val RING_CHANNEL = "ring"
+    private const val RING_CHANNEL = "alarm"
     private const val NIGHT_CHANNEL = "night"
 
     fun createChannels(c: Context) {
         val ring = NotificationChannel(RING_CHANNEL, c.getString(R.string.channel_ring), NotificationManager.IMPORTANCE_HIGH)
-        // Ton und Vibration macht der RingService selbst.
+        // Ton und Vibration macht der RingService. Der Kanal muss trotzdem vibrieren dürfen,
+        // sonst gilt die Meldung unter Wear OS als still und der Weckbildschirm öffnet sich nicht.
         ring.setSound(null, null)
-        ring.enableVibration(false)
+        ring.enableVibration(true)
+        ring.vibrationPattern = longArrayOf(0, 200)
         ring.lockscreenVisibility = Notification.VISIBILITY_PUBLIC
         val night = NotificationChannel(NIGHT_CHANNEL, c.getString(R.string.channel_night), NotificationManager.IMPORTANCE_LOW)
         c.getSystemService(NotificationManager::class.java).createNotificationChannels(listOf(ring, night))

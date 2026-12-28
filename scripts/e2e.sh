@@ -43,6 +43,11 @@ vibrating() { adb shell dumpsys vibrator_manager | grep -A25 -iE "current ?vibra
 ring_fg() { adb shell dumpsys activity services $PKG | grep -A40 RingService | grep -q "isForeground=true"; }
 ring_visible() { adb shell dumpsys activity activities | grep -E "ResumedActivity|topResumed" | grep -q RingActivity; }
 
+# Weckbildschirm muss von selbst erscheinen
+wait_visible() {
+  for i in $(seq "$1"); do ring_visible && { say "Weckbildschirm sichtbar nach $i s"; return 0; }; sleep 1; done
+  say "Weckbildschirm nicht sichtbar"; screen_info; return 1
+}
 screen_info() {
   adb shell dumpsys activity activities | grep -E "ResumedActivity|topResumed|RingActivity|mSleeping" | head -12
   adb shell dumpsys power | grep -E "mWakefulness=|mHoldingDisplay" | head
@@ -60,7 +65,8 @@ check_ringing() {
 
 reset() {
   adb shell dumpsys deviceidle unforce >/dev/null 2>&1
-  adb shell dumpsys battery reset >/dev/null 2>&1
+  # Wie nachts am Arm: nicht am Ladegerät (dort legt sich der Ladebildschirm darüber)
+  adb shell dumpsys battery unplug >/dev/null 2>&1
   adb shell input keyevent KEYCODE_WAKEUP
   cmd cancel-test; cmd dismiss; cmd off; sleep 2; clear_log
 }
@@ -76,11 +82,19 @@ t_deadline() { # Notfallwecker klingelt pünktlich, sichtbar, lässt sich schlum
   local now; now=$(adb shell date +%s%3N | tr -d '\r'); say "Verzögerung höchstens $((now - dl)) ms"
   ((now - dl < 10000)) || return 1
   sleep 3; check_ringing || return 1
-  shot ring; ring_visible || { say "Weckbildschirm nicht sichtbar"; screen_info; return 1; }
+  wait_visible 10 || return 1; shot ring
   wait_log "RING_SOUND" 30 || return 1
   cmd snooze; wait_log "SNOOZE cause=user" 5 || return 1; wait_log "RING_STOP" 5 || return 1
   sleep 1; ! vibrating || { say "vibriert nach Schlummern weiter"; return 1; }
   cmd dismiss; wait_log "EVALUATE cause=dismiss phase=IDLE deadline=[0-9]+" 5
+}
+
+t_charging() { # Weckbildschirm auch am Ladegerät und bei eingeschaltetem Display
+  adb shell dumpsys battery reset; cmd alarm --ei min 5
+  adb shell input keyevent KEYCODE_SLEEP
+  wait_log "RING_START reason=DEADLINE" 80 || return 1; wait_visible 10 || return 1
+  cmd dismiss; sleep 2; adb shell dumpsys battery unplug; adb shell input keyevent KEYCODE_WAKEUP; adb shell input keyevent KEYCODE_HOME
+  clear_log; cmd alarm --ei min 5; wait_log "RING_START reason=DEADLINE" 80 || return 1; wait_visible 10
 }
 
 t_killed() { # Prozess tot vor dem Klingeln und während des Klingelns
@@ -94,6 +108,10 @@ t_killed() { # Prozess tot vor dem Klingeln und während des Klingelns
 t_doze() { # Tiefer Ruhezustand
   cmd alarm --ei min 15; sleep 2
   adb shell dumpsys battery unplug; adb shell input keyevent KEYCODE_SLEEP; sleep 2
+  adb shell dumpsys deviceidle force-idle deep
+  # Android verlässt Doze normalerweise schon 30 min vor einem setAlarmClock. Schonfrist für den Test aufheben.
+  adb shell device_config put device_idle min_time_to_alarm 1000
+  adb shell settings put global device_idle_constants min_time_to_alarm=1000
   adb shell dumpsys deviceidle force-idle deep
   # Der Emulator springt gern kurz in ein Wartungsfenster; weiterschalten, bis er wirklich schläft.
   local st i; for i in 1 2 3 4 5 6; do
@@ -172,7 +190,7 @@ t_smart_then_killed() { # Früh geweckt, nicht reagiert, Prozess stirbt: es muss
 }
 
 t_night_killed() { # Gemessene Nacht: Messdienst stirbt und kommt wieder, Wecker klingelt trotzdem
-  still; cmd alarm --ei min 60; cmd night; wait_log "TRACK_START .*test=false" 10 || return 1
+  still; cmd alarm --ei min 60 --ei early 30; cmd night; wait_log "TRACK_START .*test=false" 10 || return 1
   clear_log; cmd kill
   wait_log "RING_START reason=(DEADLINE|SMART)" 130 || return 1; sleep 2; check_ringing
 }

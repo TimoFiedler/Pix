@@ -66,12 +66,23 @@ class RingService : Service() {
         log("RING_START reason=$reason")
         wakeLock = getSystemService(PowerManager::class.java)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "sleepalarm:ring").apply { acquire(RING_TIMEOUT + 60_000) }
+        wakeScreen()
         tick()
         try {
             startActivity(Notifications.ringActivityIntent(this))
         } catch (e: RuntimeException) {
             log("RING_ACTIVITY_FAILED", e) // Anzeige kommt dann über die Benachrichtigung
         }
+    }
+
+    /** Display einschalten: Der Weckbildschirm erscheint sonst je nach Uhr erst nach einer Berührung. */
+    @Suppress("DEPRECATION") // Der vorgesehene Weg (turnScreenOn) greift erst, wenn die Anzeige schon läuft.
+    private fun wakeScreen() {
+        try {
+            getSystemService(PowerManager::class.java)
+                .newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP, "sleepalarm:screen")
+                .acquire(30_000)
+        } catch (e: RuntimeException) { log("SCREEN_FAILED", e) }
     }
 
     /** Alle [TICK] erneut vibrieren: Fremde Vibrationen oder das System können unsere sonst dauerhaft beenden. */
@@ -153,16 +164,19 @@ class RingService : Service() {
 
         @Volatile private var running: RingService? = null
 
-        fun start(c: Context, reason: RingReason) {
+        /** Ergebnis false: Android hat den Start verweigert. */
+        fun start(c: Context, reason: RingReason): Boolean {
             val i = Intent(c, RingService::class.java).putExtra(EXTRA_REASON, reason.name)
             try {
                 c.startForegroundService(i)
+                return true
             } catch (e: RuntimeException) {
-                // Vollbild-Benachrichtigung als Ersatz; der Kontrollwecker versucht es in einer Minute erneut.
+                // Vollbild-Benachrichtigung als Ersatz, bis der nächste Versuch klappt.
                 log("RING_SERVICE_FAILED", e)
                 runCatching {
                     c.getSystemService(NotificationManager::class.java).notify(Notifications.RING_ID, Notifications.ringing(c))
                 }
+                return false
             }
         }
 

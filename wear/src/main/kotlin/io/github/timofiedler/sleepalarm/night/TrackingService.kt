@@ -187,13 +187,15 @@ class TrackingService : Service(), SensorEventListener {
 
         @Volatile private var running: TrackingService? = null
 
-        fun sync(c: Context, track: NightPlan?) {
+        /** Ergebnis false: Android hat den Start verweigert. */
+        fun sync(c: Context, track: NightPlan?): Boolean {
             // Kein stopService(): Trifft es einen Dienst vor startForeground(), beendet Android die App.
             // Ein gerade erst startender Dienst merkt in onStartCommand selbst, dass er nicht gebraucht wird.
-            if (track == null) { running?.stopSelf(); return }
+            if (track == null) { running?.stopSelf(); return true }
             try {
                 c.startForegroundService(Intent(c, TrackingService::class.java))
-            } catch (e: RuntimeException) { log("TRACK_SERVICE_FAILED", e) }
+                return true
+            } catch (e: RuntimeException) { log("TRACK_SERVICE_FAILED ${e.message}"); return false }
         }
     }
 }
