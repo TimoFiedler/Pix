@@ -45,6 +45,7 @@ class RingService : Service() {
         } catch (e: RuntimeException) {
             log("RING_FOREGROUND_FAILED", e) // trotzdem klingeln, solange der Prozess lebt
         }
+        running = this
         when (intent?.action) {
             ACTION_DISMISS -> { AlarmEngine.dismiss(this); return START_NOT_STICKY }
             ACTION_SNOOZE -> { AlarmEngine.snooze(this); return START_NOT_STICKY }
@@ -128,6 +129,7 @@ class RingService : Service() {
     }
 
     override fun onDestroy() {
+        if (running === this) running = null
         ringing = false
         handler.removeCallbacksAndMessages(null)
         vibrator.cancel()
@@ -149,6 +151,8 @@ class RingService : Service() {
         private val ALARM_AUDIO: AudioAttributes = AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_ALARM).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()
 
+        @Volatile private var running: RingService? = null
+
         fun start(c: Context, reason: RingReason) {
             val i = Intent(c, RingService::class.java).putExtra(EXTRA_REASON, reason.name)
             try {
@@ -163,7 +167,9 @@ class RingService : Service() {
         }
 
         fun stop(c: Context) {
-            c.stopService(Intent(c, RingService::class.java))
+            // Kein stopService(): Trifft es einen Dienst vor startForeground(), beendet Android die App.
+            // Ein gerade erst startender Dienst prüft in onStartCommand selbst, ob er noch gebraucht wird.
+            running?.stopSelf()
             c.getSystemService(NotificationManager::class.java).cancel(Notifications.RING_ID)
         }
     }

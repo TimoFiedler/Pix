@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# Startet einen Wear-OS-Emulator auf dem GitHub-Runner. Aufruf: start-emulator.sh <system-image>
+set -euo pipefail
+IMAGE=$1; OUT=${OUT:-e2e-out}; mkdir -p "$OUT"
+SDK=$ANDROID_HOME/cmdline-tools/latest/bin; ADB=$ANDROID_HOME/platform-tools/adb
+# avdmanager und emulator suchen AVDs sonst an verschiedenen Orten
+export ANDROID_AVD_HOME=$HOME/.android/avd; mkdir -p "$ANDROID_AVD_HOME"
+"$SDK/sdkmanager" "$IMAGE" emulator platform-tools > "$OUT/sdk.log" 2>&1 || { tail -20 "$OUT/sdk.log"; exit 1; }
+echo no | "$SDK/avdmanager" create avd -f -n wear -k "$IMAGE" -d wearos_large_round
+"$ANDROID_HOME/emulator/emulator" -accel-check || true
+nohup "$ANDROID_HOME/emulator/emulator" -avd wear -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics \
+  -gpu swiftshader_indirect > "$OUT/emulator.log" 2>&1 &
+PID=$!
+for i in $(seq 150); do
+  kill -0 $PID 2>/dev/null || { echo "Emulator beendet sich:"; tail -40 "$OUT/emulator.log"; exit 1; }
+  if [ "$(timeout 5 "$ADB" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; then
+    echo "Gebootet nach $((i * 2)) s oder mehr"; sleep 5; exit 0
+  fi
+  sleep 2
+done
+echo "Emulator bootet nicht:"; tail -40 "$OUT/emulator.log"; "$ADB" devices; exit 1
