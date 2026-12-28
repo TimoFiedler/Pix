@@ -19,6 +19,7 @@ class PulseSampler(private val context: Context, private val handler: Handler, p
         .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "sleepalarm:pulse").apply { setReferenceCounted(false) }
     private val values = mutableListOf<Float>()
     private var lastStart = 0L
+    private var rejected: String? = null
     private var running = false
 
     /** Regelmäßig aufrufen; startet eine Messung, wenn die letzte lange genug her ist. */
@@ -38,7 +39,9 @@ class PulseSampler(private val context: Context, private val handler: Handler, p
     private val finish = Runnable {
         stop()
         // Der Median ist robust gegen die unruhigen ersten Werte.
-        if (values.size >= MIN_VALUES) onPulse(System.currentTimeMillis(), values.sorted()[values.size / 2])
+        // Ein Wert genügt: Der Sensor meldet nur Änderungen, bei ruhigem Puls also oft nur einmal.
+        if (values.isNotEmpty()) onPulse(System.currentTimeMillis(), values.sorted()[values.size / 2])
+        else log("PULSE_NONE rejected=$rejected")
     }
 
     fun stop() {
@@ -52,12 +55,12 @@ class PulseSampler(private val context: Context, private val handler: Handler, p
     override fun onSensorChanged(event: SensorEvent) {
         // Ohne Hautkontakt meldet der Sensor 0 oder "unzuverlässig".
         if (event.accuracy >= SensorManager.SENSOR_STATUS_ACCURACY_LOW && event.values[0] in 30f..220f) values += event.values[0]
+        else rejected = "${event.values[0]}/${event.accuracy}"
     }
 
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
 
     companion object {
-        private const val MIN_VALUES = 3
         fun allowed(c: Context) = c.checkSelfPermission(Manifest.permission.BODY_SENSORS) == PackageManager.PERMISSION_GRANTED
     }
 }
