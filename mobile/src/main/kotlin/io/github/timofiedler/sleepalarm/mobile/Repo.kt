@@ -1,0 +1,110 @@
+package io.github.timofiedler.sleepalarm.mobile
+
+import android.content.Context
+import android.util.Log
+import com.google.android.gms.wearable.DataClient
+import com.google.android.gms.wearable.DataEvent
+import com.google.android.gms.wearable.DataEventBuffer
+import com.google.android.gms.wearable.DataItem
+import com.google.android.gms.wearable.DataMapItem
+import com.google.android.gms.wearable.PutDataMapRequest
+import com.google.android.gms.wearable.Wearable
+import com.google.android.gms.wearable.WearableListenerService
+import io.github.timofiedler.sleepalarm.core.AlarmConfig
+import io.github.timofiedler.sleepalarm.core.NightLog
+import io.github.timofiedler.sleepalarm.core.Sync
+import java.io.File
+import java.util.concurrent.CopyOnWriteArraySet
+import java.util.concurrent.Executors
+
+/** Letzter bestätigter Stand der Uhr, der eigene Wunsch und die empfangenen Nächte. */
+class Repo(context: Context) {
+    private val app = context.applicationContext
+    private val prefs = app.getSharedPreferences("phone", Context.MODE_PRIVATE)
+    private val dir = File(app.filesDir, "nights")
+
+    /** Was die Uhr zuletzt gemeldet hat; null = noch nie verbunden. */
+    val watchConfig: AlarmConfig? get() = prefs.getString("watch", null)?.let(AlarmConfig::decode)
+    val watchDeadline: Long get() = prefs.getLong("deadline", 0)
+    val wanted: AlarmConfig?
+        get() = prefs.getString("wanted", null)?.let(AlarmConfig::decode)
+
+    /** Anzeige und Bearbeitung: der neuere von Wunsch und gemeldetem Stand. */
+    val shown: AlarmConfig
+        get() {
+            val watch = watchConfig ?: AlarmConfig(); val mine = wanted ?: return watch
+            return if (Sync.accepts(watch, mine)) mine else watch
+        }
+
+    /** true, wenn eine Änderung noch nicht von der Uhr bestätigt ist. */
+    val pending: Boolean get() = wanted?.let { Sync.accepts(watchConfig ?: AlarmConfig(), it) } ?: false
+
+    fun change(f: (AlarmConfig) -> AlarmConfig, onError: (String) -> Unit) {
+        val new = f(shown).copy(updatedAt = Sync.stamp(shown, System.currentTimeMillis()))
+        prefs.edit().putString("wanted", new.encode()).apply()
+        changed()
+        val r = PutDataMapRequest.create(Sync.CONFIG).apply { dataMap.putString(Sync.KEY_CONFIG, new.encode()) }
+        client().putDataItem(r.asPutDataRequest().setUrgent())
+            .addOnFailureListener { Log.w(TAG, "senden", it); onError("Senden fehlgeschlagen: ${it.message}") }
+    }
+
+    /** Beim Öffnen alles abholen, was ankam, während die App nicht lief. */
+    fun refresh() {
+        client().dataItems.addOnSuccessListener { items ->
+            val copy = items.map { it.freeze() }
+            items.release()
+            IO.execute { copy.forEach(::receive) }
+        }.addOnFailureListener { Log.w(TAG, "abholen", it) }
+    }
+
+    fun receive(item: DataItem) {
+        val path = item.uri.path ?: return
+        val map = DataMapItem.fromDataItem(item).dataMap
+        when {
+            path == Sync.STATUS -> onStatus(map.getString(Sync.KEY_CONFIG) ?: return, map.getLong(Sync.KEY_DEADLINE))
+            path.startsWith(Sync.NIGHT) -> {
+                val deadline = path.removePrefix(Sync.NIGHT).toLongOrNull() ?: return
+                val asset = map.getAsset(Sync.KEY_LOG) ?: return
+                client().getFdForAsset(asset).addOnSuccessListener(IO) { r ->
+                    r.inputStream?.use { onNight(deadline, it.readBytes().decodeToString()) }
+                }.addOnFailureListener { Log.w(TAG, "Nacht $deadline", it) }
+            }
+        }
+    }
+
+    fun onStatus(config: String, deadline: Long) {
+        prefs.edit().putString("watch", config).putLong("deadline", deadline).apply()
+        changed()
+    }
+
+    fun onNight(deadline: Long, text: String) {
+        if (NightLog.parse(text) == null) return
+        dir.mkdirs()
+        File(dir, "$deadline.csv").writeText(text)
+        changed()
+    }
+
+    fun nights(): List<NightLog> = files().mapNotNull { NightLog.parse(it.readText()) }
+
+    fun file(deadline: Long) = File(dir, "$deadline.csv")
+
+    private fun files() = dir.listFiles { f -> f.extension == "csv" }.orEmpty().sortedByDescending { it.nameWithoutExtension.toLongOrNull() ?: 0 }
+
+    private fun client(): DataClient = Wearable.getDataClient(app)
+
+    companion object {
+        const val TAG = "SleepAlarm"
+        val IO = Executors.newSingleThreadExecutor()
+        private val listeners = CopyOnWriteArraySet<() -> Unit>()
+        fun addListener(l: () -> Unit) { listeners += l }
+        fun removeListener(l: () -> Unit) { listeners -= l }
+        private fun changed() = listeners.forEach { it() }
+    }
+}
+
+class WatchListenerService : WearableListenerService() {
+    override fun onDataChanged(events: DataEventBuffer) {
+        val repo = Repo(this)
+        events.filter { it.type == DataEvent.TYPE_CHANGED }.forEach { repo.receive(it.dataItem.freeze()) }
+    }
+}

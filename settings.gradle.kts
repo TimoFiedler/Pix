@@ -4,4 +4,4 @@ dependencyResolutionManagement {
     repositories { google(); mavenCentral() }
 }
 rootProject.name = "sleep-alarm"
-include(":core", ":wear")
+include(":core", ":wear", ":mobile")
