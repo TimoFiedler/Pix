@@ -5,7 +5,12 @@ IMAGE=$1; DEVICE=${2:-wearos_large_round}; OUT=${OUT:-e2e-out}; mkdir -p "$OUT"
 SDK=$ANDROID_HOME/cmdline-tools/latest/bin; ADB=$ANDROID_HOME/platform-tools/adb
 # avdmanager und emulator suchen AVDs sonst an verschiedenen Orten
 export ANDROID_AVD_HOME=$HOME/.android/avd; mkdir -p "$ANDROID_AVD_HOME"
-"$SDK/sdkmanager" "$IMAGE" emulator platform-tools > "$OUT/sdk.log" 2>&1 || { tail -20 "$OUT/sdk.log"; exit 1; }
+# Downloads von Google brechen gelegentlich ab
+for try in 1 2 3; do
+  "$SDK/sdkmanager" "$IMAGE" emulator platform-tools > "$OUT/sdk.log" 2>&1 && break
+  echo "SDK-Download fehlgeschlagen, Versuch $try"; tail -3 "$OUT/sdk.log" | cut -c1-200
+  [ $try = 3 ] && exit 1; sleep 10
+done
 echo no | "$SDK/avdmanager" create avd -f -n wear -k "$IMAGE" -d "$DEVICE"
 "$ANDROID_HOME/emulator/emulator" -accel-check || true
 nohup "$ANDROID_HOME/emulator/emulator" -avd wear -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics \

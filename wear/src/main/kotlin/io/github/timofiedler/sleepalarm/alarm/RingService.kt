@@ -138,7 +138,7 @@ class RingService : Service() {
         const val ACTION_DISMISS = "dismiss"
         const val ACTION_SNOOZE = "snooze"
         private const val EXTRA_REASON = "reason"
-        private const val TICK = 10_000L
+        private const val TICK = 5_000L
         private const val SOUND_DELAY = 20_000L
         private const val FULL_AFTER_MS = 40_000f
         private const val RING_TIMEOUT = 10 * Planner.MINUTE
