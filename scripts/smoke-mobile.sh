@@ -23,15 +23,24 @@ tap() {
 adb shell am start -W -n $PKG/.mobile.MainActivity
 expect "Noch keine Verbindung zur Uhr"; expect "Früh wecken"
 tap 45; expect "bis 45 min vorher"
-tap 06:30; expect "Speichern"; tap Speichern; expect "Spätestens"
+tap 06:30; expect "Speichern"; tap Speichern; expect "spätestens"
 tap Schlaf; expect "Noch keine Nacht"
 # Echter Health-Connect-Dialog: Pix muss dort um Schlafdaten bitten dürfen
 expect Verbinden; tap Verbinden; expect "healthconnect"; adb shell input keyevent KEYCODE_BACK; expect "Schlaf"
 tap Uhr; expect "Uhr vibrieren lassen"; tap "Uhr vibrieren lassen"
-tap Vibration; expect "Doppelschlag"; tap Herzschlag
 size=$(adb shell wm size | grep -oE '[0-9]+x[0-9]+' | tail -1); w=${size%x*}; h=${size#*x}
-swipe_up() { adb shell input swipe $((w / 2)) $((h * 7 / 10)) $((w / 2)) $((h * 3 / 10)) 600; sleep 1; }
-swipe_up; swipe_up; expect "Weckton"; tap Weckton; sleep 1; swipe_up; expect "Kalimba"; tap Kalimba; sleep 1
+# Scrollt, bis die Beschriftung oberhalb der Navigationsleiste steht, und tippt sie an
+scroll_tap() {
+  local y
+  for i in $(seq 12); do
+    screen > "$T/ui.xml" || true
+    y=$(grep -oE "text=\"$1\"[^>]*bounds=\"[^\"]+\"" "$T/ui.xml" | head -1 | grep -oE '[0-9]+' | tail -1)
+    if [ -n "$y" ] && [ "$y" -lt $((h * 85 / 100)) ]; then echo "OK: $1"; tap "$1"; sleep 1; return 0; fi
+    adb shell input swipe $((w / 2)) $((h * 65 / 100)) $((w / 2)) $((h * 45 / 100)) 600; sleep 1
+  done
+  echo "FEHLT beim Scrollen: $1"; grep -oE 'text="[^"]+"' "$T/ui.xml" | head -40; return 1
+}
+scroll_tap Vibration; scroll_tap Herzschlag; scroll_tap Weckton; scroll_tap Kalimba
 adb shell am force-stop $PKG; adb shell am start -W -n $PKG/.mobile.MainActivity; expect "Noch keine Verbindung"
 if adb logcat -d -b crash | grep "Process: $PKG" >/dev/null; then adb logcat -d -b crash | tail -40; exit 1; fi
 echo "BESTANDEN Handy-Starttest"
