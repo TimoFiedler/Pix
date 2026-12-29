@@ -43,12 +43,14 @@ import androidx.compose.ui.unit.sp
 import io.github.timofiedler.sleepalarm.core.Mood
 import io.github.timofiedler.sleepalarm.core.NightLog
 import io.github.timofiedler.sleepalarm.core.NightStats
+import io.github.timofiedler.sleepalarm.core.Sensitivity
+import io.github.timofiedler.sleepalarm.core.WindowCheck
 import kotlin.math.abs
 import kotlin.math.ceil
 
 /** Bewegung und Puls untereinander mit gemeinsamer Zeitachse; bewusst keine zweite y-Achse. */
 @Composable
-fun NightScreen(n: NightLog, padding: PaddingValues, back: () -> Unit, share: () -> Unit) {
+fun NightScreen(n: NightLog, sensitivity: Sensitivity, padding: PaddingValues, back: () -> Unit, share: () -> Unit) {
     var touched by remember(n) { mutableStateOf<Long?>(null) }
     val s = remember(n) { NightStats.of(n) }
     val start = n.plan.trackStart; val end = maxOf(n.end, n.plan.deadline, start + 60_000)
@@ -73,6 +75,7 @@ fun NightScreen(n: NightLog, padding: PaddingValues, back: () -> Unit, share: ()
                 }
             }
         }
+        item { WindowCard(WindowCheck.of(n, sensitivity), sensitivity) }
         item {
             PixCard {
                 val bars = remember(n) { bin(n.epochs.map { it.endMs to it.activity }, start, end, 90) }
@@ -135,6 +138,30 @@ fun NightScreen(n: NightLog, padding: PaddingValues, back: () -> Unit, share: ()
     }
 }
 
+/** Beantwortet "Warum (nicht) früher?" in einem Satz und sagt, was hilft. */
+fun windowText(w: WindowCheck, sensitivity: Sensitivity): Pair<String, String> = when (w.result) {
+    WindowCheck.Result.EARLY -> "Früh geweckt" to "Pix hat im Weckfenster Bewegung erkannt."
+    WindowCheck.Result.OFF -> "Früh wecken war aus" to "Stelle unter „Wecker\" ein, wie viele Minuten vorher Pix wecken darf."
+    WindowCheck.Result.NO_DATA -> "Messwerte fehlen" to "Im Weckfenster kamen nur ${w.coverage} % der Messwerte an. Leichter Schlaf ließ sich so nicht erkennen."
+    WindowCheck.Result.BATTERY -> "Akku war fast leer" to "Pix hat die Messung beendet, damit der Wecker sicher klingelt."
+    WindowCheck.Result.STILL -> "Du lagst ruhig" to "In den ${w.windowMinutes} min vor der Weckzeit gab es keine nennenswerte Bewegung (höchstens ${w.strongest} mg·s). " +
+        if (sensitivity == Sensitivity.HIGH) "Ein größeres Weckfenster erhöht die Chance." else "Höhere Empfindlichkeit oder ein größeres Weckfenster erhöhen die Chance."
+    WindowCheck.Result.MISSED -> "Bewegung nicht genutzt" to "Um ${format(w.wouldWake!!, "HH:mm")} hast du dich bewegt, geweckt wurde trotzdem nicht. Mit der jetzigen Erkennung klingelt Pix in so einem Moment."
+}
+
+@Composable
+private fun WindowCard(w: WindowCheck, sensitivity: Sensitivity) = PixCard {
+    val (title, text) = windowText(w, sensitivity)
+    Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        Badge(R.drawable.ic_wb_twilight)
+        Column {
+            Text(if (w.result == WindowCheck.Result.EARLY) "Weckfenster" else "Warum nicht früher?", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(title, style = MaterialTheme.typography.titleLarge)
+            Text(text, style = MaterialTheme.typography.bodyMedium)
+        }
+    }
+}
+
 fun eventText(e: String): String = when {
     e.startsWith("smart ") -> "Leichter Schlaf erkannt (${e.removePrefix("smart ")})"
     e == "ring SMART" -> "Früh geweckt"
@@ -145,6 +172,8 @@ fun eventText(e: String): String = when {
     e.endsWith(" timeout") -> "Keine Reaktion"
     e.startsWith("mood ") -> Mood.entries.firstOrNull { "mood ${it.name}" == e }?.let { "Gefühlt: ${moodText(it)}" } ?: e
     e == "dismiss expired" -> "Abgebrochen, Uhr war zu lange aus"
+    e.startsWith("measure ") -> "Messung gestartet"
+    e == "stalled" -> "Sensor neu gestartet"
     e.startsWith("battery ") -> "Messung beendet, Akku bei ${e.removePrefix("battery ")} %"
     else -> e
 }

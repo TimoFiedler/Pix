@@ -37,7 +37,7 @@ data class Schedule(
     val snooze: Long? = null,
     /** Kontrollwecker: prüft kurz nach jedem Klingelzeitpunkt, ob wirklich geklingelt wird. */
     val watchdog: Long? = null,
-    /** Nächster Zeitpunkt für die Messung: Beginn, oder Umschalten am Anfang des Weckfensters. */
+    /** Nächster Zeitpunkt für die Messung: Beginn, Fensteranfang oder Kontrolle, ob sie noch läuft. */
     val trackStart: Long? = null,
     /** Empfohlene Schlafenszeit zur nächsten Klingelzeit; kann in der Vergangenheit liegen. */
     val bedtime: Long? = null,
@@ -62,6 +62,9 @@ object Planner {
     /** Messung beginnt spätestens so lange vor dem Weckfenster, damit es Vergleichswerte gibt. */
     const val BASELINE = 90 * MINUTE
     const val WATCHDOG = MINUTE
+    /** So oft wird nachts geprüft, ob die Messung noch läuft; im Weckfenster häufiger. */
+    const val TRACK_CHECK = 15 * MINUTE
+    const val TRACK_CHECK_WINDOW = 3 * MINUTE
     /** "Gute Nacht" ergibt nur Sinn, wenn die Weckzeit höchstens so weit weg ist. */
     const val NIGHT_MAX = 16 * 60 * MINUTE
 
@@ -134,7 +137,7 @@ object Planner {
             if (manual || config.windowMinutes > 0) {
                 s = if (now >= trackStart) s.copy(
                     track = NightPlan(trackStart, windowStart, regular, false),
-                    trackStart = windowStart.takeIf { it > now },
+                    trackStart = (if (now >= windowStart) now + TRACK_CHECK_WINDOW else minOf(windowStart, now + TRACK_CHECK)).takeIf { it < regular },
                 )
                 else s.copy(trackStart = trackStart)
             }

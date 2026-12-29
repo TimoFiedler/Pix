@@ -62,26 +62,78 @@ class DetectionTest {
         assertNull(d.add(e(92.0, 200f)))
         assertNull(d.add(e(92.5, 2f)))
         assertEquals("moves=2", d.add(e(97.0, 200f)))
-        val far = detector()
+        // Mehr als zehn Minuten auseinander zählen sie nicht zusammen
+        val far = detector(Sensitivity.LOW)
         assertNull(far.add(e(91.0, 200f))); assertNull(far.add(e(102.0, 200f)))
     }
 
-    @Test fun `im letzten Drittel genuegt eine Bewegung`() {
-        assertNull(detector().add(e(109.0, 200f)))
-        assertEquals("late-move", detector().add(e(110.0, 200f)))
+    @Test fun `ab wann eine Bewegung genuegt, haengt von der Empfindlichkeit ab`() {
+        assertNull(detector(Sensitivity.LOW).add(e(109.0, 200f)))
+        assertEquals("single-move", detector(Sensitivity.LOW).add(e(110.0, 200f)))
+        assertNull("mittel: im ersten Drittel braucht es zwei", detector().add(e(99.0, 200f)))
+        assertEquals("single-move", detector().add(e(100.5, 200f)))
+        assertEquals("hoch: sofort", "single-move", detector(Sensitivity.HIGH).add(e(91.0, 50f)))
     }
 
     @Test fun `Empfindlichkeit aendert die Schwelle`() {
-        assertNull(detector(Sensitivity.LOW).add(e(115.0, 100f)))
-        assertNotNull(detector(Sensitivity.MEDIUM).add(e(115.0, 100f)))
-        assertNull(detector(Sensitivity.MEDIUM).add(e(115.0, 40f)))
-        assertNotNull(detector(Sensitivity.HIGH).add(e(115.0, 40f)))
+        // Gleiche Bewegung kurz nach Fensterbeginn, jeweils zweimal
+        fun twice(s: Sensitivity, a: Float) = detector(s).run { add(e(91.0, a)); add(e(93.0, a)) }
+        assertNull(twice(Sensitivity.LOW, 100f)); assertNotNull(twice(Sensitivity.MEDIUM, 100f))
+        assertNull(twice(Sensitivity.MEDIUM, 40f)); assertNotNull(twice(Sensitivity.HIGH, 40f))
+    }
+
+    @Test fun `gegen Ende zaehlen auch kleine Regungen, Rauschen nie`() {
+        assertNull(detector().add(e(101.0, 25f)))
+        assertEquals("single-move", detector().add(e(118.0, 25f)))
+        for (s in Sensitivity.entries) assertNull(detector(s).add(e(119.5, 6f)))
+    }
+
+    @Test fun `ein deutlicher Lagewechsel genuegt sofort`() {
+        assertEquals("strong-move", detector().add(e(91.0, 400f)))
+        assertNull("niedrige Empfindlichkeit bleibt vorsichtig", detector(Sensitivity.LOW).add(e(91.0, 900f)))
+    }
+
+    /** Zufällige Nächte mit angenommener Bewegungshäufigkeit, keine echten Daten: sichert die Trefferquote ab. */
+    @Test fun `ruhige Schlaefer werden meistens frueh geweckt`() {
+        val r = Random(7)
+        val hits = (1..2000).count {
+            val d = detector()
+            (161..239).any { i ->
+                var a = r.nextFloat() * 3
+                if (r.nextInt(60) == 0) a += 150 + r.nextFloat() * 550 // 2 Lagewechsel je Stunde
+                if (r.nextInt(24) == 0) a += 10 + r.nextFloat() * 60 // 5 kleine Regungen je Stunde
+                d.add(e(i * .5, a)) != null
+            }
+        }
+        assertTrue("nur $hits von 2000", hits > 1600)
+    }
+
+    private fun logged(epochs: List<Epoch>, vararg events: Pair<Long, String>) = NightLog(plan, epochs, emptyList(), events.toList())
+    private val calm = (1..240).map { e(it * .5, 2f) }
+
+    @Test fun `Erklaerung nennt den Grund`() {
+        fun check(n: NightLog) = WindowCheck.of(n, Sensitivity.MEDIUM)
+        val still = check(logged(calm)); assertEquals(WindowCheck.Result.STILL, still.result); assertEquals(100, still.coverage); assertEquals(2, still.strongest)
+        // Eine Bewegung in der Fenstermitte: v0.2.0 ließ sie verstreichen
+        val missed = check(logged(calm.map { if (it.endMs == 102 * min) it.copy(activity = 90f) else it }))
+        assertEquals(WindowCheck.Result.MISSED, missed.result); assertEquals(102 * min, missed.wouldWake); assertEquals(90, missed.strongest)
+        assertEquals(WindowCheck.Result.NO_DATA, check(logged(calm.take(190))).result)
+        assertEquals(WindowCheck.Result.BATTERY, check(logged(calm.take(100), 50 * min to "battery 9")).result)
+        assertEquals(WindowCheck.Result.EARLY, check(logged(calm.take(200), 100 * min to "ring SMART")).result)
+        assertEquals(WindowCheck.Result.OFF, WindowCheck.of(NightLog(plan.copy(windowStart = plan.deadline), calm, emptyList(), emptyList()), Sensitivity.LOW).result)
+        assertEquals(WindowCheck.Result.NO_DATA, check(logged(emptyList())).result)
+    }
+
+    @Test fun `gestern erkannt heisst wie live erkannt`() {
+        val n = logged(calm.map { if (it.endMs == 95 * min || it.endMs == 97 * min) it.copy(activity = 120f) else it })
+        val live = detector(); val at = n.epochs.first { live.add(it) != null }.endMs
+        assertEquals(at, LightSleepDetector.replay(n, Sensitivity.MEDIUM))
     }
 
     @Test fun `unruhiger Schlaefer hebt die eigene Schwelle an`() {
         val d = detector()
         for (i in 1..180) d.add(e(i * .5, 50f))
-        assertEquals(150f, d.threshold); assertNull(d.add(e(115.0, 100f)))
+        assertEquals(150f, d.threshold); assertNull(d.add(e(91.0, 100f))); assertNull(d.add(e(93.0, 100f)))
     }
 
     @Test fun `erhoehter Puls ersetzt die zweite Bewegung, weckt aber nie allein`() {

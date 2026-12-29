@@ -117,7 +117,7 @@ fun PhoneApp(ui: UiState, actions: PhoneActions) {
                 Tab.ALARM -> AlarmTab(ui, actions, padding)
                 Tab.SLEEP -> SleepTab(ui, padding) { open = it }
                 Tab.WATCH -> WatchTab(ui, actions, padding)
-                else -> ui.nights.firstOrNull { it.plan.deadline == target }?.let { n -> NightScreen(n, padding, { open = null }, { actions.share(n) }) }
+                else -> ui.nights.firstOrNull { it.plan.deadline == target }?.let { n -> NightScreen(n, ui.config.sensitivity, padding, { open = null }, { actions.share(n) }) }
             }
         }
     }

@@ -62,6 +62,7 @@ import io.github.timofiedler.sleepalarm.core.Planner
 import io.github.timofiedler.sleepalarm.core.Rest
 import io.github.timofiedler.sleepalarm.core.Schedule
 import io.github.timofiedler.sleepalarm.core.VibrationStyle
+import io.github.timofiedler.sleepalarm.core.WindowCheck
 import java.time.DayOfWeek
 import java.time.LocalTime
 import kotlinx.coroutines.delay
@@ -72,6 +73,7 @@ data class UiState(
     val schedule: Schedule = Schedule(),
     val problems: List<Problem> = emptyList(),
     val lastNight: NightStats? = null,
+    val lastWindow: WindowCheck? = null,
 )
 
 /** Eine Auswahlliste: Titel, Möglichkeiten, aktueller Index und Übernahme. */
@@ -99,7 +101,7 @@ fun MainApp(ui: UiState, actions: UiActions) = PixTheme {
             }
             composable("settings") { SettingsScreen(c, actions) { nav.navigate(it) } }
             composable("days") { DaysScreen(c, actions) }
-            composable("night") { ui.lastNight?.let { NightScreen(it) } }
+            composable("night") { ui.lastNight?.let { NightScreen(it, ui.lastWindow) } }
             composable("window") {
                 ChoiceScreen(Choice("Früh wecken", AlarmConfig.WINDOWS.map { (if (it == 0) "Aus" else "$it min vorher") to null },
                     AlarmConfig.WINDOWS.indexOf(c.windowMinutes)) { i -> actions.change { it.copy(windowMinutes = AlarmConfig.WINDOWS[i]) } })
@@ -301,11 +303,20 @@ private fun DaysScreen(c: AlarmConfig, actions: UiActions) = PixList { spec ->
     }
 }
 
+fun windowText(w: WindowCheck): String = when (w.result) {
+    WindowCheck.Result.EARLY -> "früh geweckt"
+    WindowCheck.Result.OFF -> "Früh wecken war aus"
+    WindowCheck.Result.NO_DATA -> "Messwerte fehlten (${w.coverage} %)"
+    WindowCheck.Result.BATTERY -> "Akku war fast leer"
+    WindowCheck.Result.STILL -> "Du lagst im Weckfenster ruhig"
+    WindowCheck.Result.MISSED -> "Bewegung um ${formatTime(w.wouldWake!!)} reichte nicht"
+}
+
 fun nightLine(n: NightStats): String =
     listOfNotNull(formatDuration(n.minutes), n.calmPercent?.let { "$it % ruhig" }).joinToString(" · ")
 
 @Composable
-private fun NightScreen(n: NightStats) = PixList { spec ->
+private fun NightScreen(n: NightStats, w: WindowCheck?) = PixList { spec ->
     item { Heading(spec, "Letzte Nacht") }
     item { RestStrip(n, Modifier.fillMaxWidth().padding(horizontal = 10.dp)) }
     val facts = buildList {
@@ -316,6 +327,7 @@ private fun NightScreen(n: NightStats) = PixList { spec ->
         n.wokenAt?.let { add(Triple(R.drawable.ic_alarm_on, formatTime(it), if (n.minutesEarly > 0) "${n.minutesEarly} min früher geweckt" else "zur Weckzeit geweckt")) }
     }
     items(facts.size) { i -> Fact(facts[i]) }
+    if (w != null && w.result != WindowCheck.Result.EARLY) item { Fact(Triple(R.drawable.ic_wb_twilight, "Warum nicht früher?", windowText(w))) }
 }
 
 @Composable

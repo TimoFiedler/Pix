@@ -137,8 +137,10 @@ class PlannerTest {
         assertNull(evening.track); assertEquals(t("2026-03-10T04:30"), evening.trackStart)
         val night = plan(cfg, AlarmState(), "2026-03-10T04:30")
         assertEquals(t("2026-03-10T06:00"), night.track!!.windowStart)
-        assertEquals("Umschalten zum Fensterbeginn", t("2026-03-10T06:00"), night.trackStart)
-        assertNull(plan(cfg, AlarmState(), "2026-03-10T06:10").trackStart)
+        assertEquals("Kontrolle nach 15 min", t("2026-03-10T04:45"), night.trackStart)
+        assertEquals("Umschalten zum Fensterbeginn", t("2026-03-10T06:00"), plan(cfg, AlarmState(), "2026-03-10T05:50").trackStart)
+        assertEquals("im Fenster alle 3 min", t("2026-03-10T06:13"), plan(cfg, AlarmState(), "2026-03-10T06:10").trackStart)
+        assertNull("nicht über die Weckzeit hinaus", plan(cfg, AlarmState(), "2026-03-10T06:28").trackStart)
     }
 
     @Test fun `Nacht starten misst sofort, ohne Fenster nur dann`() {

@@ -95,6 +95,16 @@ class PhoneTest {
         rule.onNodeWithText("Bewegungen").assertExists()
     }
 
+    @Test fun `Nacht erklaert, warum nicht frueher geweckt wurde`() {
+        val n = sample(0); val w = n.plan
+        // Wie v0.2.0: eine einzelne Bewegung in der Fenstermitte, geklingelt erst zur Weckzeit
+        val epochs = (1..900).map { Epoch(w.deadline - (900 - it) * 30_000L, 3f) }.map { if (it.endMs == w.deadline - 15 * 60_000) it.copy(activity = 120f) else it }
+        val late = NightLog(w, epochs, emptyList(), listOf(w.deadline to "ring DEADLINE", w.deadline + 20_000 to "dismiss user"))
+        show(ui.copy(nights = listOf(late))); rule.onNodeWithText("Schlaf").performClick(); rule.onNodeWithText("zur Weckzeit geweckt", substring = true).performClick()
+        rule.onNodeWithText("Bewegung nicht genutzt").assertExists(); save("night_why")
+        for (r in WindowCheck.Result.entries) for (s in Sensitivity.entries) assertTrue(windowText(WindowCheck(r, 30, 50, 12, 1), s).second.isNotBlank())
+    }
+
     @Test fun `Uebersicht hell`() { show(); rule.onNodeWithText("Schlaf").performClick(); save("sleep") }
 
     @Test fun `Widget zeigt Weckzeit und letzte Nacht`() {

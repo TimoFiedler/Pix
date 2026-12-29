@@ -198,6 +198,22 @@ t_motion() { # Schnelltest mit Bewegung: vor dem Fenster ignoriert, im Fenster f
   cmd dismiss; wait_log "TRACK_STOP" 5 && wait_log "EVALUATE cause=dismiss phase=IDLE deadline=null test=null" 5
 }
 
+t_real_night() { # Echte Nacht statt Schnelltest: Fenster beginnt während der Messung, eine normale Bewegung weckt früh
+  still; cmd alarm --ei min 180 --ei early 2; cmd night
+  wait_log "TRACK_START .*test=false" 15 || return 1; wait_log "TRACK_MODE window=false" 5 || return 1
+  shake # vor dem Fenster: zählt nicht
+  wait_log "TRACK_MODE window=true" 150 || return 1; no_log "RING_START" || return 1
+  sleep 20; shake; wait_log "SMART reason=(strong-move|single-move|moves)" 40 || return 1
+  wait_log "RING_START reason=SMART" 5 || return 1; sleep 2; check_ringing || return 1; no_log "RING_START reason=DEADLINE"
+}
+
+t_track_recovers() { # Messdienst stirbt unbemerkt im Fenster: die Kontrolle startet ihn neu, Bewegung weckt früh
+  still; cmd alarm --ei min 420 --ei early 30; cmd night; wait_log "TRACK_START .*test=false" 15 || return 1
+  clear_log; cmd stop-tracking; wait_log "TRACK_STOP" 10 || return 1
+  clear_log; wait_log "TRACK_START .*test=false" 200 || return 1
+  sleep 20; shake; wait_log "RING_START reason=SMART" 45 || return 1; sleep 2; check_ringing
+}
+
 t_pulse() { # Pulsmessung im Messdienst (Schnelltest mit virtuellem Sensor)
   adb shell pm grant $PKG android.permission.BODY_SENSORS
   adb shell pm grant $PKG android.permission.BODY_SENSORS_BACKGROUND 2>/dev/null

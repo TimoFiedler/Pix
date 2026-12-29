@@ -30,4 +30,5 @@
 | „Pixel-Style" | Google-Pixel-Design (Material 3 Expressive), nicht Pixel-Art | Passt zu Uhr und Handy; das Icon spielt mit kleinen Pixeln. |
 | Schlafauswertung | Nur „ruhig / leicht bewegt / unruhig" | Schlafphasen lassen sich aus Bewegung allein nicht seriös ableiten. |
 | Morgenbewertung | müde / okay / fit nach dem Ausschalten | Liefert die Daten für die Feinabstimmung, ohne Notizen zu führen. |
+| Früh wecken (v0.2.1) | Schwelle sinkt im Fenster, eine Bewegung reicht früher | Nach der ersten echten Nacht: Die alte Regel war für ruhige Schläfer zu streng. |
 | Lizenz | keine gewählt | Deine Entscheidung; ohne Lizenz gilt „alle Rechte vorbehalten". |

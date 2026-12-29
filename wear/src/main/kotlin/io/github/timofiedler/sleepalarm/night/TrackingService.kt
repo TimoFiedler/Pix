@@ -92,6 +92,7 @@ class TrackingService : Service(), SensorEventListener {
             fast = null
             saving = false
             wakeLock?.takeIf { it.isHeld }?.release(); wakeLock = null
+            store.event(p.deadline, "measure window=${(p.deadline - p.windowStart) / Planner.MINUTE} sens=${config.sensitivity}")
             log("TRACK_START window=${p.windowStart} deadline=${p.deadline} test=${p.isTest}")
         }
         updateMode()
@@ -126,6 +127,7 @@ class TrackingService : Service(), SensorEventListener {
         override fun run() {
             if (SystemClock.elapsedRealtime() - lastSample > 2 * CHECK_MS) {
                 log("TRACK_STALLED")
+                plan?.let { store.event(it.deadline, "stalled") }
                 fast = null
             }
             updateMode()

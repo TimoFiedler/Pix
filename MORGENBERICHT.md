@@ -1,6 +1,6 @@
 # Morgenbericht
 
-> Vom ersten Tag (v0.1.0). Aktuell ist v0.2.0 „Pix", siehe [Notizen](docs/releases/v0.2.0.md). Die Schritte 1 bis 3 gelten weiter, Links und Dateinamen sind auf v0.2.0 angepasst.
+> Vom ersten Tag (v0.1.0). Aktuell ist v0.2.1 „Pix", siehe [Notizen](docs/releases/v0.2.1.md). Die Schritte 1 bis 3 gelten weiter, Links und Dateinamen sind auf v0.2.1 angepasst.
 
 **Release:** noch nicht online. Tags, Releases und Secrets sind für diese Cloud-Sitzung gesperrt, dafür brauche ich dich (Schritte 1 bis 3, etwa 5 Minuten). Die fertig signierten APKs liegen im Chat, du kannst sie sofort installieren.
 
@@ -26,15 +26,15 @@ Geprüft mit Unit-Tests und in Emulatoren auf GitHub Actions (Wear OS mit Androi
 [Convert]::ToBase64String([IO.File]::ReadAllBytes("$PWD\sleep-alarm-release.p12")) | gh secret set SLEEPALARM_KEYSTORE_BASE64 -R TimoFiedler/Pix
 (Get-Content keystore-passwort.txt -Raw).Trim() | gh secret set SLEEPALARM_KEYSTORE_PASSWORD -R TimoFiedler/Pix
 ```
-**3. Veröffentlichen:** [vorausgefülltes Release öffnen](https://github.com/TimoFiedler/Pix/releases/new?tag=v0.2.0&target=claude%2Fpensive-mccarthy-ml41qy&title=Pix%20v0.2.0&prerelease=1) und „Publish release" klicken. Actions testet, signiert und hängt die APKs an ([Status](https://github.com/TimoFiedler/Pix/actions)).
+**3. Veröffentlichen:** [vorausgefülltes Release öffnen](https://github.com/TimoFiedler/Pix/releases/new?tag=v0.2.1&target=claude%2Fpensive-mccarthy-ml41qy&title=Pix%20v0.2.1&prerelease=1) und „Publish release" klicken. Actions testet, signiert und hängt die APKs an ([Status](https://github.com/TimoFiedler/Pix/actions)).
 
 **4. Installieren** (Uhr: Entwickleroptionen → „Debugging über WLAN" → „Neues Gerät koppeln"):
 ```
 adb pair IP:KOPPLUNGSPORT
 adb connect IP:PORT
-adb -s IP:PORT install -r sleep-alarm-wear-v0.2.0.apk
+adb -s IP:PORT install -r sleep-alarm-wear-v0.2.1.apk
 adb -s IP:PORT shell appops set io.github.timofiedler.sleepalarm SYSTEM_ALERT_WINDOW allow
-adb -d install -r sleep-alarm-mobile-v0.2.0.apk
+adb -d install -r sleep-alarm-mobile-v0.2.1.apk
 ```
 **5. Schnelltest** auf der Uhr: einmal still liegen lassen (klingelt nach 3 min), einmal nach 1 min bewegen (klingelt früher).
 

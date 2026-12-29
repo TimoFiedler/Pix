@@ -1,11 +1,13 @@
 # Fortschritt
 
-Stand: v0.2.0 „Pix" fertig entwickelt.
+Stand: v0.2.1, früh wecken nach der ersten echten Nacht verbessert.
 
 ## Erledigt
 - [x] v0.1.0: Wecker, Messung per Bewegung und Puls, frühes Wecken, Handy-App; auf echten Geräten installiert
 - [x] v0.2.0: Name, Icon und Oberfläche im Pixel-Stil, Vibrationsmuster, Haptik, Morgenansicht, Kachel, Komplikation, Schlafziel, Übersichten, Widget
 - [x] Self-Review für v0.2.0: sieben Fehler gefunden und behoben
+
+- [x] v0.2.1: Erkennung entschärft, Messung überwacht sich selbst, „Warum nicht früher?", Emulator-Tests ohne Schnelltest-Abkürzung
 
 ## Blockiert, braucht Timo
 - [ ] Signierschlüssel sichern und zwei Secrets anlegen (siehe MORGENBERICHT.md)

@@ -6,7 +6,7 @@ package io.github.timofiedler.sleepalarm.core
  *
  * Alle Stellschrauben stehen in [Tuning]; docs/FEINABSTIMMUNG.md erklärt sie.
  */
-class LightSleepDetector(private val plan: NightPlan, sensitivity: Sensitivity, private val tuning: Tuning = Tuning()) {
+class LightSleepDetector(private val plan: NightPlan, private val sensitivity: Sensitivity, private val tuning: Tuning = Tuning()) {
 
     data class Tuning(
         /** Ab so viel Bewegung (mg·s je Abschnitt) zählt ein Abschnitt als bewegt. */
@@ -17,10 +17,18 @@ class LightSleepDetector(private val plan: NightPlan, sensitivity: Sensitivity, 
         val baselineFactor: Float = 3f,
         /** So lange zählen bewegte Abschnitte zusammen. */
         val lookBackMs: Long = 10 * Planner.MINUTE,
-        /** So viele bewegte Abschnitte werden normalerweise verlangt. */
+        /** So viele bewegte Abschnitte werden zu Beginn des Fensters verlangt. */
         val movesNeeded: Int = 2,
-        /** Anteil am Ende des Fensters, in dem schon eine Bewegung genügt. */
-        val relaxedShare: Float = 1 / 3f,
+        /** Ab diesem Anteil des Fensters genügt eine Bewegung. */
+        val singleFromLow: Float = 2 / 3f,
+        val singleFromMedium: Float = 1 / 3f,
+        val singleFromHigh: Float = 0f,
+        /** Um diesen Anteil sinkt die Schwelle bis zum Ende des Fensters, damit auch kleine Regungen zählen. */
+        val easing: Float = .75f,
+        /** Tiefer sinkt die Schwelle nie; darunter liegt nur Sensorrauschen. */
+        val floor: Float = 8f,
+        /** Ein Lagewechsel, der die Schwelle so weit übertrifft, genügt allein (außer bei niedriger Empfindlichkeit). */
+        val strongFactor: Float = 5f,
         /** Pulsanstieg gegenüber dem Nachtmittel, der eine Bewegung ersetzt. */
         val hrRiseBpm: Float = 4f,
         val hrRiseShare: Float = 0.08f,
@@ -63,16 +71,36 @@ class LightSleepDetector(private val plan: NightPlan, sensitivity: Sensitivity, 
         while (history.first().endMs < e.endMs - Planner.BASELINE) history.removeFirst()
         if (e.endMs < plan.windowStart || e.endMs >= plan.deadline) return null
         // Nur wecken, wenn gerade eben Bewegung war, nicht wegen einer alten.
-        val limit = threshold
+        val full = threshold
+        val progress = (e.endMs - plan.windowStart).toFloat() / (plan.deadline - plan.windowStart)
+        val limit = if (plan.isTest) full else maxOf(tuning.floor, full * (1 - tuning.easing * progress))
         if (e.activity < limit) return null
         if (plan.isTest) return "test-move"
         val moves = history.count { it.endMs > e.endMs - tuning.lookBackMs && it.activity >= limit }
-        val relaxedFrom = plan.deadline - ((plan.deadline - plan.windowStart) * tuning.relaxedShare).toLong()
+        val singleFrom = when (sensitivity) {
+            Sensitivity.LOW -> tuning.singleFromLow
+            Sensitivity.MEDIUM -> tuning.singleFromMedium
+            Sensitivity.HIGH -> tuning.singleFromHigh
+        }
         return when {
             moves >= tuning.movesNeeded -> "moves=$moves"
             pulseRaised(e.endMs) -> "move+pulse"
-            e.endMs >= relaxedFrom -> "late-move"
+            sensitivity != Sensitivity.LOW && e.activity >= full * tuning.strongFactor -> "strong-move"
+            progress >= singleFrom -> "single-move"
             else -> null
+        }
+    }
+
+    companion object {
+        /** Spielt eine aufgezeichnete Nacht durch: Wann hätte diese Erkennung geweckt? */
+        fun replay(n: NightLog, sensitivity: Sensitivity, tuning: Tuning = Tuning()): Long? {
+            val d = LightSleepDetector(n.plan, sensitivity, tuning)
+            var next = 0
+            for (e in n.epochs) {
+                while (next < n.pulse.size && n.pulse[next].first <= e.endMs) n.pulse[next++].let { d.addPulse(it.first, it.second) }
+                if (d.add(e) != null) return e.endMs
+            }
+            return null
         }
     }
 }

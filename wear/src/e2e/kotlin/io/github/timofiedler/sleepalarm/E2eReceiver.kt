@@ -33,6 +33,8 @@ class E2eReceiver : BroadcastReceiver() {
             "good-night" -> AlarmReceiver().onReceive(context, Intent(AlarmReceiver.ACTION_GOOD_NIGHT))
             "bedtime-off" -> AlarmEngine.updateConfig(context) { it.copy(bedtimeReminder = false) }
             "buzz" -> Vibration.preview(context, VibrationStyle.STRONG)
+            // Nur den Messdienst beenden, wie es das System täte; der Plan bleibt bestehen
+            "stop-tracking" -> context.stopService(Intent(context, io.github.timofiedler.sleepalarm.night.TrackingService::class.java))
             "dismiss" -> AlarmEngine.dismiss(context)
             "snooze" -> AlarmEngine.snooze(context)
             "kill" -> Process.killProcess(Process.myPid())

@@ -24,6 +24,7 @@ import io.github.timofiedler.sleepalarm.core.AlarmConfig
 import io.github.timofiedler.sleepalarm.core.NightStats
 import io.github.timofiedler.sleepalarm.core.Phase
 import io.github.timofiedler.sleepalarm.core.VibrationStyle
+import io.github.timofiedler.sleepalarm.core.WindowCheck
 import io.github.timofiedler.sleepalarm.log
 import io.github.timofiedler.sleepalarm.night.NightStore
 
@@ -81,7 +82,8 @@ class MainActivity : ComponentActivity() {
 
     private fun load() {
         val store = Store(this)
-        ui = UiState(store.config, store.state, AlarmEngine.preview(this), problems(), NightStore(this).latest()?.let(NightStats::of))
+        val night = NightStore(this).latest()
+        ui = UiState(store.config, store.state, AlarmEngine.preview(this), problems(), night?.let(NightStats::of), night?.let { WindowCheck.of(it, store.config.sensitivity) })
     }
 
     private fun problems(): List<Problem> = buildList {
