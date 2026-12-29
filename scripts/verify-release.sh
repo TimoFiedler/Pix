@@ -9,7 +9,7 @@ CERT=$(cat "$HERE/release-cert.sha256")
 for m in wear mobile; do
   [ -d "$HERE/../$m" ] || continue
   apk=$DIR/sleep-alarm-$m-v$V.apk
-  "$BT/apksigner" verify --print-certs "$apk" 2>/dev/null | grep -q "SHA-256 digest: $CERT" || { echo "Falsche oder fehlende Signatur: $apk"; exit 1; }
+  "$BT/apksigner" verify --print-certs "$apk" 2>/dev/null | grep "SHA-256 digest: $CERT" >/dev/null || { echo "Falsche oder fehlende Signatur: $apk"; exit 1; }
   "$BT/aapt2" dump badging "$apk" 2>/dev/null > /tmp/badging.txt
   grep -q "versionName='$V'" /tmp/badging.txt || { echo "Falsche Version: $(head -1 /tmp/badging.txt)"; exit 1; }
   ! grep -q "application-debuggable" /tmp/badging.txt || { echo "Debug-Build!"; exit 1; }

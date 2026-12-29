@@ -7,6 +7,9 @@ PKG=io.github.timofiedler.sleepalarm
 OUT=${OUT:-e2e-out}; mkdir -p "$OUT"
 FAILED=()
 
+# Liest die Eingabe immer ganz. "grep -q" bricht früh ab, was mit pipefail zufällige Fehlschläge ergibt
+# und bei verneinten Prüfungen echte Probleme verdecken kann.
+has() { grep "$@" >/dev/null; }
 say() { echo "[$(date +%T)] $*"; }
 cmd() { local c=$1; shift; adb shell am broadcast -n $PKG/.E2eReceiver -a e2e --include-stopped-packages --es cmd "$c" "$@" >/dev/null; }
 logs() { adb logcat -d -s SleepAlarm:V 2>/dev/null; }
@@ -16,10 +19,10 @@ shot() { adb exec-out screencap -p > "$OUT/$1.png" 2>/dev/null || true; }
 # wait_log <regex> <sekunden>
 wait_log() {
   local end=$((SECONDS + $2))
-  while ((SECONDS < end)); do logs | grep -qE "$1" && return 0; sleep 1; done
+  while ((SECONDS < end)); do logs | has -E "$1" && return 0; sleep 1; done
   say "NICHT gefunden nach $2 s: $1"; return 1
 }
-no_log() { ! logs | grep -qE "$1" || { say "UNERWARTET: $1"; return 1; }; }
+no_log() { ! logs | has -E "$1" || { say "UNERWARTET: $1"; return 1; }; }
 
 boot_id() { timeout 5 adb shell cat /proc/sys/kernel/random/boot_id 2>/dev/null | tr -d '\r'; }
 # Startet neu und wartet, bis wirklich ein neuer Bootvorgang fertig ist.
@@ -46,9 +49,9 @@ current_vibration() {
     on && ind <= base { exit }
     on { print }'
 }
-vibrating() { current_vibration | grep -q "$PKG"; }
-ring_fg() { adb shell dumpsys activity services $PKG | grep -A40 RingService | grep -q "isForeground=true"; }
-ring_visible() { adb shell dumpsys activity activities | grep -E "ResumedActivity|topResumed" | grep -q RingActivity; }
+vibrating() { current_vibration | has "$PKG"; }
+ring_fg() { adb shell dumpsys activity services $PKG | grep -A40 RingService | has "isForeground=true"; }
+ring_visible() { adb shell dumpsys activity activities | grep -E "ResumedActivity|topResumed" | has RingActivity; }
 
 # Weckbildschirm muss von selbst erscheinen
 wait_visible() {
@@ -184,7 +187,7 @@ t_quicktest() { # Schnelltest ohne Bewegung: klingelt an der Deadline, echter We
 # Bewegung über die virtuellen Sensoren: ruhig liegen bzw. Handgelenk drehen
 still() { adb emu sensor set acceleration 0:0:9.81 >/dev/null; }
 shake() { for v in 9:2:1 0:9:3 -9:0:2 1:-9:4 9:2:1; do adb emu sensor set acceleration $v >/dev/null; sleep 0.7; done; still; }
-fgs() { adb shell dumpsys activity services $PKG | grep -A40 "$1" | grep -q "isForeground=true"; }
+fgs() { adb shell dumpsys activity services $PKG | grep -A40 "$1" | has "isForeground=true"; }
 
 t_motion() { # Schnelltest mit Bewegung: vor dem Fenster ignoriert, im Fenster früh geweckt
   still; cmd test --ei window 25 --ei deadline 120
@@ -249,10 +252,10 @@ t_buzz() { # "Uhr vibrieren lassen" vom Handy: muss auch aus dem Hintergrund sp�
 t_bedtime() { # Schlafenszeit-Erinnerung erscheint, "Gute Nacht" startet die Messung und räumt sie weg
   adb shell input keyevent KEYCODE_HOME; still; cmd bedtime
   wait_log "BEDTIME_SHOWN" 140 || return 1; sleep 1
-  adb shell dumpsys notification --noredact | grep -q "channel=bedtime" || { say "Meldung fehlt"; return 1; }
+  adb shell dumpsys notification --noredact | has "channel=bedtime" || { say "Meldung fehlt"; return 1; }
   no_log "RING_START" || return 1
   cmd good-night; wait_log "TRACK_START .*test=false" 15 || return 1; sleep 1
-  ! adb shell dumpsys notification --noredact | grep "NotificationRecord" | grep -q "channel=bedtime" || { say "Meldung bleibt stehen"; return 1; }
+  ! adb shell dumpsys notification --noredact | grep "NotificationRecord" | has "channel=bedtime" || { say "Meldung bleibt stehen"; return 1; }
   cmd bedtime-off
 }
 
@@ -263,7 +266,9 @@ t_tile() { # Kachel lässt sich hinzufügen und anzeigen
   local index; index=$(grep -oE "Index=\[[0-9]+" "$OUT/tile.txt" | grep -oE "[0-9]+"); say "Kachel an Position ${index:-?}"
   adb shell "$op show-tile --ei index ${index:-0}" >/dev/null
   wait_log "TILE_SHOWN" 20 || return 1; sleep 3; shot tile
-  if adb logcat -d -b crash | grep -q "Process: $PKG"; then say "Absturz"; return 1; fi
+  # Geänderte Weckzeit aus dem Hintergrund: Kachel muss sich von selbst erneuern
+  clear_log; cmd alarm --ei min 7200; wait_log "TILE_SHOWN" 30 || return 1; no_log "GLANCE_FAILED" || return 1
+  if adb logcat -d -b crash | has "Process: $PKG"; then say "Absturz"; return 1; fi
 }
 
 ui() { adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb exec-out cat /sdcard/ui.xml 2>/dev/null; }
@@ -281,8 +286,10 @@ t_navigation() { # Untermenü öffnen und zurückwischen: landet auf der Startse
   adb shell input tap $pos; sleep 2
   [ -n "$(at Tage)" ] || { say "Einstellungen öffnen sich nicht"; return 1; }
   adb shell input swipe 5 $((h / 2)) $((w - 10)) $((h / 2)) 250; sleep 2
-  adb shell dumpsys activity activities | grep -E "ResumedActivity|topResumed" | grep -q "$PKG/.ui.MainActivity" || { say "App wurde geschlossen"; return 1; }
-  [ -z "$(at Tage)" ] && [ -n "$(at Einstellungen)" ] || { say "nicht auf der Startseite"; return 1; }
+  adb shell dumpsys activity activities | grep -E "ResumedActivity|topResumed" | has "$PKG/.ui.MainActivity" || { say "App wurde geschlossen"; return 1; }
+  # Die Animation und der UI-Abzug brauchen im Emulator unterschiedlich lange
+  for i in 1 2 3 4 5; do [ -n "$(at Einstellungen)" ] && [ -z "$(at Tage)" ] && return 0; sleep 1; done
+  say "nicht auf der Startseite"; ui | grep -oE 'text="[^"]+"' | head; return 1
 }
 
 adb install -r -g "$APK" >/dev/null || { echo "Installation fehlgeschlagen"; exit 1; }

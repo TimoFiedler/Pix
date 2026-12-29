@@ -12,7 +12,9 @@ import io.github.timofiedler.sleepalarm.log
 object Glances {
     private var shown: Any? = null
 
-    fun refresh(c: Context, s: Schedule) {
+    fun refresh(context: Context, s: Schedule) {
+        // Empfänger (Wecker, Neustart) dürfen sich nicht mit Diensten verbinden, die App selbst schon.
+        val c = context.applicationContext
         // Nur bei sichtbaren Änderungen, sonst drosselt das System die Aktualisierung.
         val now = Triple(s.snooze ?: s.deadline, s.bedtime, s.track != null)
         if (now == shown || !c.getSystemService(UserManager::class.java).isUserUnlocked) return
