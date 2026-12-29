@@ -30,9 +30,16 @@ import io.github.timofiedler.sleepalarm.night.NightStore
 
 class MainActivity : ComponentActivity() {
     private var ui by mutableStateOf(UiState())
+    private var askedBackground = false
     private val refresh: () -> Unit = { runOnUiThread { load() } }
     private val permission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         load()
+        // Nachts startet die Messung von selbst, dafür braucht es "Immer zulassen": gleich mit erledigen.
+        if (granted && ui.problems.contains(Problem.PULSE_BACKGROUND) && !askedBackground) {
+            askedBackground = true
+            fix(Problem.PULSE_BACKGROUND)
+            return@registerForActivityResult
+        }
         // Dauerhaft abgelehnt: Android zeigt keinen Dialog mehr, also in die Einstellungen führen.
         if (!granted) open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
     }

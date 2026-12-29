@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -30,6 +32,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import io.github.timofiedler.sleepalarm.core.Advice
 import io.github.timofiedler.sleepalarm.core.Mood
 import io.github.timofiedler.sleepalarm.core.NightStats
 import io.github.timofiedler.sleepalarm.core.Planner
@@ -44,7 +47,7 @@ fun moodText(m: Mood) = when (m) { Mood.TIRED -> "müde"; Mood.OKAY -> "okay"; M
 fun moodIcon(m: Mood) = when (m) { Mood.TIRED -> R.drawable.ic_battery_low; Mood.OKAY -> R.drawable.ic_wb_twilight; Mood.FRESH -> R.drawable.ic_bolt }
 
 @Composable
-fun SleepTab(ui: UiState, padding: PaddingValues, open: (Long) -> Unit) {
+fun SleepTab(ui: UiState, actions: PhoneActions, padding: PaddingValues, open: (Long) -> Unit) {
     val stats = remember(ui.nights) { ui.nights.map(NightStats::of) }
     val week = remember(stats) { WeekStats.of(stats, System.currentTimeMillis(), ZoneId.systemDefault()) }
     Page("Schlaf", padding) {
@@ -59,15 +62,58 @@ fun SleepTab(ui: UiState, padding: PaddingValues, open: (Long) -> Unit) {
                     Text("Tippe abends auf der Uhr auf „Gute Nacht\". Nach dem Ausschalten des Weckers erscheint die Nacht hier.")
                 }
             }
+            if (ui.health == HealthState.NOT_ALLOWED) item { HealthCard(ui, actions) }
             return@Page
         }
         item { LastNightCard(last) { open(last.deadline) } }
+        if (ui.health != HealthState.UNAVAILABLE) item { HealthCard(ui, actions) }
         if (week.nights.isNotEmpty()) {
             item { WeekCard(week, ui.config.goalMinutes, open) }
             item { WeekTiles(week) }
         }
         item { Text("Alle Nächte", Modifier.padding(start = 8.dp, top = 8.dp), style = MaterialTheme.typography.titleLarge) }
         items(stats.size) { i -> NightRow(stats[i]) { open(stats[i].deadline) } }
+    }
+}
+
+private val LEVELS = listOf("niedrig", "mittel", "hoch")
+
+/** Verbindung zu den Schlafphasen der Health-App und was Pix daraus für dich ableitet. */
+@Composable
+private fun HealthCard(ui: UiState, actions: PhoneActions) {
+    val advice = remember(ui.nights, ui.phases) { Advice.of(ui.nights.mapNotNull { n -> ui.phases[n.plan.deadline]?.let { n to it } }) }
+    PixCard {
+        when {
+            ui.health == HealthState.NOT_ALLOWED -> {
+                HealthHead("Schlafphasen dazuholen", "Pix kann die Phasen deiner Health-App lesen, sie hier zeigen und daraus lernen, wann du gut zu wecken bist.")
+                Button(actions.connectHealth, Modifier.fillMaxWidth()) { Text("Verbinden") }
+            }
+            ui.phases.isEmpty() -> {
+                HealthHead("Noch keine Schlafphasen", "Öffne morgens zuerst deine Health-App, damit sie die Nacht lädt, und lass sie Schlaf mit Health Connect synchronisieren.")
+                FilledTonalButton(actions.openHealth, Modifier.fillMaxWidth()) { Text("Health Connect öffnen") }
+            }
+            advice == null -> HealthHead("Pix lernt noch", "${ui.phases.size} von ${Advice.MIN_NIGHTS} Nächten mit Schlafphasen. Danach schlägt Pix die passende Empfindlichkeit vor.")
+            advice.best == ui.config.sensitivity -> HealthHead("Empfindlichkeit passt", adviceText(advice))
+            else -> {
+                HealthHead("Besser: ${LEVELS[advice.best.ordinal]}", adviceText(advice))
+                Button({ actions.change { it.copy(sensitivity = advice.best) } }, Modifier.fillMaxWidth()) { Text("Empfindlichkeit übernehmen") }
+            }
+        }
+    }
+}
+
+fun adviceText(a: Advice): String {
+    val good = a.good.getValue(a.best); val deep = a.deep.getValue(a.best)
+    return "Mit „${LEVELS[a.best.ordinal]}\" hätte Pix in $good von ${a.nights} Nächten früh und nicht aus dem Tiefschlaf geweckt" +
+        if (deep > 0) ", in $deep aus dem Tiefschlaf." else "."
+}
+
+@Composable
+private fun HealthHead(title: String, text: String) = Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+    Badge(R.drawable.ic_ecg_heart)
+    Column {
+        Text(title, style = MaterialTheme.typography.titleLarge)
+        Text(text, style = MaterialTheme.typography.bodyMedium)
     }
 }
 

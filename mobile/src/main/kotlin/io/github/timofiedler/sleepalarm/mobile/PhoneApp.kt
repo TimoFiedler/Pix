@@ -66,6 +66,7 @@ import io.github.timofiedler.sleepalarm.core.AlarmConfig
 import io.github.timofiedler.sleepalarm.core.NightLog
 import io.github.timofiedler.sleepalarm.core.Planner
 import io.github.timofiedler.sleepalarm.core.Sensitivity
+import io.github.timofiedler.sleepalarm.core.SleepPhases
 import io.github.timofiedler.sleepalarm.core.VibrationStyle
 import io.github.timofiedler.sleepalarm.design.CookieShape
 import java.time.DayOfWeek
@@ -78,6 +79,9 @@ data class UiState(
     val deadline: Long = 0,
     /** Neueste zuerst, ohne Schnelltests. */
     val nights: List<NightLog> = emptyList(),
+    val health: HealthState = HealthState.UNAVAILABLE,
+    /** Schlafphasen der Health-App, nach Weckzeit der Nacht. */
+    val phases: Map<Long, SleepPhases> = emptyMap(),
 )
 
 class PhoneActions(
@@ -85,6 +89,8 @@ class PhoneActions(
     val buzz: () -> Unit,
     val share: (NightLog) -> Unit,
     val copyCommand: () -> Unit,
+    val connectHealth: () -> Unit = {},
+    val openHealth: () -> Unit = {},
     val version: String = "",
 )
 
@@ -115,9 +121,9 @@ fun PhoneApp(ui: UiState, actions: PhoneActions) {
         AnimatedContent(night?.plan?.deadline ?: tab, label = "Bereich") { target ->
             when (target) {
                 Tab.ALARM -> AlarmTab(ui, actions, padding)
-                Tab.SLEEP -> SleepTab(ui, padding) { open = it }
+                Tab.SLEEP -> SleepTab(ui, actions, padding) { open = it }
                 Tab.WATCH -> WatchTab(ui, actions, padding)
-                else -> ui.nights.firstOrNull { it.plan.deadline == target }?.let { n -> NightScreen(n, ui.config.sensitivity, padding, { open = null }, { actions.share(n) }) }
+                else -> ui.nights.firstOrNull { it.plan.deadline == target }?.let { n -> NightScreen(n, ui.phases[n.plan.deadline], ui.config.sensitivity, padding, { open = null }, { actions.share(n) }) }
             }
         }
     }
@@ -347,7 +353,7 @@ private fun WatchTab(ui: UiState, actions: PhoneActions, padding: PaddingValues)
             PixCard {
                 SettingRow(R.drawable.ic_motion_sensor_active, "Empfindlichkeit", "Wie wenig Bewegung zum frühen Wecken reicht")
                 Segments(listOf("Niedrig", "Mittel", "Hoch"), c.sensitivity.ordinal) { i -> actions.change { it.copy(sensitivity = Sensitivity.entries[i]) } }
-                SettingRow(R.drawable.ic_ecg_heart, "Puls messen", "Auf der Uhr erlauben, braucht etwas Akku") { PixSwitch(c.heartRate, "Puls messen") { v -> actions.change { it.copy(heartRate = v) } } }
+                SettingRow(R.drawable.ic_ecg_heart, "Puls messen", "Erkennt leichten Schlaf besser. Auf der Uhr erlauben, braucht etwas Akku.") { PixSwitch(c.heartRate, "Puls messen") { v -> actions.change { it.copy(heartRate = v) } } }
             }
         }
         item {

@@ -13,8 +13,10 @@ Dateiformat (eine Zeile je Ereignis, Zeiten in Millisekunden seit 1970):
 |---|---|
 | `N,start,fensterbeginn,weckzeit,test` | Kopfzeile der Nacht |
 | `E,zeit,bewegung` | Bewegung der letzten 30 s in mg·s |
-| `H,zeit,puls` | Median einer Pulsmessung |
+| `H,zeit,puls,schwankung` | Median und Streuung einer Pulsmessung |
 | `X,zeit,ereignis` | z. B. `smart moves=2`, `ring SMART`, `dismiss user` |
+
+**Einfachster Weg:** In der Handy-App unter „Schlaf" die Health-App verbinden. Ab drei Nächten schlägt Pix selbst die passende Empfindlichkeit vor.
 
 ## 2. Zuerst die Empfindlichkeit umstellen
 Das geht ohne neuen Build und löst die meisten Fälle.
@@ -36,7 +38,8 @@ Alle Werte stehen in `core/src/main/kotlin/…/core/LightSleepDetector.kt` in `T
 | `singleFromLow/Medium/High` | 2/3, 1/3, 0 | Ab diesem Anteil des Fensters reicht eine Bewegung |
 | `easing`, `floor` | 75 %, 8 mg·s | So weit sinkt die Schwelle bis zum Fensterende, aber nie unter `floor` |
 | `strongFactor` | 5 | Ein so deutlicher Lagewechsel reicht allein |
-| `hrRiseBpm`, `hrRiseShare` | 4, 8 % | Pulsanstieg, der eine zweite Bewegung ersetzt |
+| `hrRiseBpm`, `hrRiseShare` | 4, 8 % | Ab diesem Anstieg gegenüber der Zeit vor dem Fenster gilt der Puls als erhöht |
+| `hrSustained` | 3 | So viele erhöhte Messungen in Folge wecken auch ohne Bewegung |
 
 Vorgehen: In den CSV-Dateien ansehen, wie groß die Werte in ruhigen Stunden sind (Rauschen) und wie groß beim Umdrehen. Die mittlere Schwelle gehört deutlich über das Rauschen und unter ein typisches Umdrehen. Immer nur **einen** Wert ändern und danach mindestens drei Nächte abwarten.
 

@@ -49,6 +49,7 @@ dependencies {
     implementation(libs.compose.ui)
     implementation(libs.compose.material3)
     implementation(libs.play.wearable)
+    implementation(libs.health.connect)
     // Hebt die veraltete Version aus den Play-Diensten an; nötig für Berechtigungsabfragen.
     constraints { implementation(libs.androidx.fragment) }
     testImplementation(libs.junit)

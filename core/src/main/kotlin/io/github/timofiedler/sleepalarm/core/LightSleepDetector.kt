@@ -34,6 +34,10 @@ class LightSleepDetector(private val plan: NightPlan, private val sensitivity: S
         val hrRiseShare: Float = 0.08f,
         val hrMaxAgeMs: Long = 6 * Planner.MINUTE,
         val hrMinValues: Int = 3,
+        /** Nur Werte, die mindestens so alt sind, gelten als Vergleich; sonst zieht der Anstieg das Mittel mit hoch. */
+        val hrBaselineGapMs: Long = 10 * Planner.MINUTE,
+        /** So viele Messungen in Folge müssen erhöht sein, damit der Puls allein weckt. */
+        val hrSustained: Int = 3,
     )
 
     private val base = when (sensitivity) {
@@ -56,13 +60,30 @@ class LightSleepDetector(private val plan: NightPlan, private val sensitivity: S
         while (pulse.isNotEmpty() && pulse.first().first < atMs - Planner.BASELINE) pulse.removeFirst()
     }
 
-    /** Aktueller Puls deutlich über dem Median der letzten anderthalb Stunden? */
-    fun pulseRaised(now: Long): Boolean {
-        val last = pulse.lastOrNull() ?: return false
-        if (now - last.first > tuning.hrMaxAgeMs || pulse.size <= tuning.hrMinValues) return false
-        val before = pulse.dropLast(1).map { it.second }.sorted()
+    /** Anstieg, ab dem der Puls als erhöht gilt; null ohne genügend Vergleichswerte aus der Zeit davor. */
+    private fun raisedFrom(now: Long): Float? {
+        // Am besten die Zeit vor dem Fenster: Im Fenster kommt jede Minute ein Wert, die würden sie überstimmen.
+        val older = pulse.filter { it.first < now - tuning.hrBaselineGapMs }
+        val before = older.filter { it.first <= plan.windowStart }.ifEmpty { older }.map { it.second }.sorted()
+        if (before.size < tuning.hrMinValues) return null
         val median = before[before.size / 2]
-        return last.second >= median + maxOf(tuning.hrRiseBpm, median * tuning.hrRiseShare)
+        return median + maxOf(tuning.hrRiseBpm, median * tuning.hrRiseShare)
+    }
+
+    private fun recent(now: Long) = pulse.filter { it.first > now - tuning.hrMaxAgeMs }.map { it.second }
+
+    /** Aktueller Puls deutlich über dem Mittel der Nacht? Genügt zusammen mit einer Bewegung. */
+    fun pulseRaised(now: Long): Boolean {
+        val limit = raisedFrom(now) ?: return false
+        val r = recent(now).sorted()
+        return r.isNotEmpty() && r[r.size / 2] >= limit
+    }
+
+    /** Mehrere Messungen hintereinander erhöht: Das spricht auch ohne Bewegung gegen Tiefschlaf. */
+    fun pulseStaysRaised(now: Long): Boolean {
+        val limit = raisedFrom(now) ?: return false
+        val r = recent(now).takeLast(tuning.hrSustained)
+        return r.size == tuning.hrSustained && r.all { it >= limit }
     }
 
     /** Neuen Abschnitt aufnehmen. Ergebnis: Grund zum Wecken oder null. */
@@ -74,14 +95,18 @@ class LightSleepDetector(private val plan: NightPlan, private val sensitivity: S
         val full = threshold
         val progress = (e.endMs - plan.windowStart).toFloat() / (plan.deadline - plan.windowStart)
         val limit = if (plan.isTest) full else maxOf(tuning.floor, full * (1 - tuning.easing * progress))
-        if (e.activity < limit) return null
-        if (plan.isTest) return "test-move"
-        val moves = history.count { it.endMs > e.endMs - tuning.lookBackMs && it.activity >= limit }
         val singleFrom = when (sensitivity) {
             Sensitivity.LOW -> tuning.singleFromLow
             Sensitivity.MEDIUM -> tuning.singleFromMedium
             Sensitivity.HIGH -> tuning.singleFromHigh
         }
+        if (e.activity < limit) {
+            // Ohne Bewegung nur bei anhaltend erhöhtem Puls, und nicht gleich zu Beginn des Fensters.
+            val pulseAlone = !plan.isTest && sensitivity != Sensitivity.LOW && progress >= singleFrom && pulseStaysRaised(e.endMs)
+            return if (pulseAlone) "pulse" else null
+        }
+        if (plan.isTest) return "test-move"
+        val moves = history.count { it.endMs > e.endMs - tuning.lookBackMs && it.activity >= limit }
         return when {
             moves >= tuning.movesNeeded -> "moves=$moves"
             pulseRaised(e.endMs) -> "move+pulse"

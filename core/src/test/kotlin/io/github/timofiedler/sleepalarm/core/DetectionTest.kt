@@ -136,20 +136,46 @@ class DetectionTest {
         assertEquals(150f, d.threshold); assertNull(d.add(e(91.0, 100f))); assertNull(d.add(e(93.0, 100f)))
     }
 
-    @Test fun `erhoehter Puls ersetzt die zweite Bewegung, weckt aber nie allein`() {
-        val d = detector()
-        for (i in 0..8) d.addPulse(i * 10 * min, 52f)
-        assertFalse(d.pulseRaised(81 * min))
-        d.addPulse(91 * min, 60f)
-        assertTrue(d.pulseRaised(92 * min))
-        assertNull(d.add(e(92.0, 2f)))
-        assertEquals("move+pulse", d.add(e(92.5, 200f)))
-        assertFalse("veralteter Puls zählt nicht", d.pulseRaised(100 * min))
+    /** Ruhiger Puls bis zum Fenster, danach je Minute ein Wert. */
+    private fun withPulse(s: Sensitivity = Sensitivity.MEDIUM, inWindow: (Int) -> Float) = detector(s).apply {
+        for (i in 0..17) addPulse(i * 5 * min, 52f)
+        for (m in 91..119) addPulse(m * min, inWindow(m))
+    }
+
+    /** Erste Weckminute ohne jede Bewegung. */
+    private fun wakesAt(s: Sensitivity, inWindow: (Int) -> Float): Double? {
+        val d = detector(s); for (i in 0..17) d.addPulse(i * 5 * min, 52f)
+        for (i in 181..239) { if (i % 2 == 0) d.addPulse(i / 2 * min, inWindow(i / 2)); if (d.add(e(i * .5, 2f)) != null) return i * .5 }
+        return null
+    }
+
+    @Test fun `eine Bewegung mit erhoehtem Puls weckt sofort`() {
+        val d = detector(); for (i in 0..17) d.addPulse(i * 5 * min, 52f)
+        assertFalse(d.pulseRaised(86 * min))
+        d.addPulse(91 * min, 60f); d.addPulse(92 * min, 60f); d.addPulse(93 * min, 60f)
+        assertTrue(d.pulseRaised(93 * min))
+        assertEquals("move+pulse", d.add(e(93.5, 200f)))
+        assertFalse("veralteter Puls zählt nicht", d.pulseRaised(103 * min))
+    }
+
+    @Test fun `anhaltend erhoehter Puls weckt auch ohne Bewegung`() {
+        assertEquals("nach dem ersten Drittel", 100.0, wakesAt(Sensitivity.MEDIUM) { 60f }!!, 1.0)
+        assertEquals("sobald drei Werte erhöht sind", 107.0, wakesAt(Sensitivity.MEDIUM) { if (it >= 105) 60f else 52f }!!, 1.0)
+        assertNull("niedrig verlangt Bewegung", wakesAt(Sensitivity.LOW) { 60f })
+    }
+
+    @Test fun `normale Schwankung oder einzelne Ausreisser wecken nicht`() {
+        assertNull(wakesAt(Sensitivity.HIGH) { 51f + it % 4 })
+        assertNull(wakesAt(Sensitivity.HIGH) { if (it % 3 == 0) 75f else 52f })
+    }
+
+    @Test fun `Anstieg zieht das Vergleichsmittel nicht mit hoch`() {
+        assertTrue(withPulse { 60f }.pulseStaysRaised(119 * min))
     }
 
     @Test fun `zu wenige Pulswerte zaehlen nicht`() {
-        val d = detector(); d.addPulse(89 * min, 50f); d.addPulse(91 * min, 90f)
-        assertFalse(d.pulseRaised(91 * min))
+        val d = detector(); d.addPulse(50 * min, 50f); for (m in 91..93) d.addPulse(m * min, 90f)
+        assertFalse(d.pulseRaised(93 * min)); assertFalse(d.pulseStaysRaised(93 * min))
     }
 
     @Test fun `Schnelltest reagiert auf die erste Bewegung im Fenster`() {
@@ -160,12 +186,12 @@ class DetectionTest {
 
     @Test fun `Nachtprotokoll uebersteht Schreiben, Lesen und Abbruch`() {
         val text = listOf(
-            NightLog.header(plan), NightLog.epoch(Epoch(30_000, 12.34f)), NightLog.pulse(40_000, 51.6f),
+            NightLog.header(plan), NightLog.epoch(Epoch(30_000, 12.34f)), NightLog.pulse(40_000, 51.6f, 2.34f), "H,41000,50",
             NightLog.event(50_000, "smart,moves=2"), "E,60", "Unsinn", "",
         ).joinToString("\n")
         val log = NightLog.parse(text)!!
         assertEquals(plan, log.plan); assertEquals(listOf(Epoch(30_000, 12.3f)), log.epochs)
-        assertEquals(listOf(40_000L to 52f), log.pulse); assertEquals(listOf(50_000L to "smart,moves=2"), log.events)
+        assertEquals("mit und ohne Schwankung", listOf(40_000L to 52f, 41_000L to 50f), log.pulse); assertEquals(listOf(50_000L to "smart,moves=2"), log.events)
         assertEquals(50_000L, log.end); assertNull(NightLog.parse("E,1,2"))
     }
 }

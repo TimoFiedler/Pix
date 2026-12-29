@@ -56,7 +56,7 @@ class PhoneTest {
     private val ui = UiState(AlarmConfig(enabled = true, days = AlarmConfig.WORKDAYS), true, false, System.currentTimeMillis() + 7 * 3_600_000, week)
     private var changed: AlarmConfig? = null
     private var buzzed = 0
-    private val actions = PhoneActions({ changed = it(ui.config) }, { buzzed++ }, {}, {}, "0.2.0")
+    private val actions = PhoneActions({ changed = it(ui.config) }, { buzzed++ }, {}, {}, version = "0.3.0")
 
     private fun show(state: UiState = ui, dark: Boolean = false) = rule.setContent {
         view = LocalView.current; PixTheme(dark, dynamic = false) { PhoneApp(state, actions) }
@@ -103,6 +103,46 @@ class PhoneTest {
         show(ui.copy(nights = listOf(late))); rule.onNodeWithText("Schlaf").performClick(); rule.onNodeWithText("zur Weckzeit geweckt", substring = true).performClick()
         rule.onNodeWithText("Bewegung nicht genutzt").assertExists(); save("night_why")
         for (r in WindowCheck.Result.entries) for (s in Sensitivity.entries) assertTrue(windowText(WindowCheck(r, 30, 50, 12, 1), s).second.isNotBlank())
+    }
+
+    /** Erfundene Schlafphasen in 90-Minuten-Zyklen. */
+    private fun samplePhases(n: NightLog): SleepPhases {
+        val s = n.plan.trackStart; val out = mutableListOf<PhaseBlock>(); var t = s
+        val cycle = listOf(Phase4.LIGHT to 25, Phase4.DEEP to 30, Phase4.LIGHT to 15, Phase4.REM to 18, Phase4.AWAKE to 2)
+        while (t < n.end) for ((p, m) in cycle) { if (t >= n.end) break; val e = minOf(n.end, t + m * 60_000L); out += PhaseBlock(t, e, p); t = e }
+        return SleepPhases(out)
+    }
+
+    @Test fun `Health verbinden, warten und lernen`() {
+        var connected = 0
+        val a = PhoneActions({ changed = it(ui.config) }, {}, {}, {}, connectHealth = { connected++ })
+        val state = androidx.compose.runtime.mutableStateOf(ui.copy(health = HealthState.NOT_ALLOWED))
+        rule.setContent { view = LocalView.current; PixTheme(true, dynamic = false) { PhoneApp(state.value, a) } }
+        rule.onNodeWithText("Schlaf").performClick(); save("health_connect")
+        rule.onNodeWithText("Verbinden").performClick(); assertEquals(1, connected)
+        state.value = ui.copy(health = HealthState.ALLOWED); rule.onNodeWithText("Noch keine Schlafphasen").assertExists()
+        state.value = ui.copy(health = HealthState.ALLOWED, phases = week.take(2).associate { it.plan.deadline to samplePhases(it) })
+        rule.onNodeWithText("Pix lernt noch").assertExists()
+        // Nur kleine Regungen im leichten Schlaf: "hoch" ist besser als "mittel"
+        val quiet = week.map { n -> n.copy(epochs = n.epochs.map { e -> e.copy(activity = if ((e.endMs - n.plan.windowStart) / 30_000 in setOf(6L, 9L)) 40f else 2f) }) }
+        val light = quiet.associate { it.plan.deadline to SleepPhases(listOf(PhaseBlock(it.plan.trackStart, it.plan.deadline, Phase4.LIGHT))) }
+        state.value = ui.copy(health = HealthState.ALLOWED, nights = quiet, phases = light)
+        rule.onNodeWithText("Besser: hoch").assertExists(); save("health_advice")
+        rule.onNodeWithText("Empfindlichkeit übernehmen").performClick(); assertEquals(Sensitivity.HIGH, changed!!.sensitivity)
+    }
+
+    @Test fun `Nacht zeigt Schlafphasen`() {
+        show(ui.copy(phases = mapOf(week[0].plan.deadline to samplePhases(week[0])), health = HealthState.ALLOWED), dark = true)
+        rule.onNodeWithText("Schlaf").performClick(); rule.onNodeWithText("min früher", substring = true).performClick()
+        rule.onNodeWithText("Schlafphasen").assertExists(); save("night_phases")
+    }
+
+    @Test fun `Aufzeichnung mit der besten Ueberschneidung gewinnt`() {
+        fun p(a: Long, b: Long) = SleepPhases(listOf(PhaseBlock(a, b, Phase4.DEEP)))
+        assertEquals(p(50, 200), Health.best(listOf(p(0, 60), p(50, 200), SleepPhases(emptyList())), 100, 220))
+        assertNull(Health.best(listOf(p(0, 60)), 100, 220)); assertNull(Health.best(emptyList(), 0, 1))
+        assertEquals(Phase4.REM, Health.phase(6)); assertNull(Health.phase(2))
+        val repo = Repo(app); repo.savePhases(7, p(1, 2)); assertEquals(p(1, 2), repo.phases(7)); assertNull(repo.phases(8))
     }
 
     @Test fun `Uebersicht hell`() { show(); rule.onNodeWithText("Schlaf").performClick(); save("sleep") }

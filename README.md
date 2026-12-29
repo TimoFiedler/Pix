@@ -50,7 +50,9 @@ Prüfsummen vergleichen: `sha256sum -c SHA256SUMS.txt`
 
 **Auf dem Handy:** *Wecker* stellt alles Wichtige und zeigt, ob die Uhr es bestätigt hat. *Schlaf* zeigt letzte Nacht, Woche und Durchschnitte. *Uhr* lässt die Uhr vibrieren und regelt das Klingeln. Dazu gibt es ein Widget für den Startbildschirm.
 
-„Ruhig" heißt: keine nennenswerte Bewegung. Tief- oder Traumschlaf misst Pix nicht.
+**Schlafphasen:** Pix kann die Phasen deiner Health-App (z. B. Google Health) über Health Connect lesen, neben der eigenen Messung zeigen und daraus die passende Empfindlichkeit vorschlagen: *Schlaf* → „Verbinden". Fürs Wecken selbst zählen Bewegung und Puls, denn die Phasen entstehen erst am Morgen.
+
+„Ruhig" heißt: keine nennenswerte Bewegung. Eigene Schlafphasen berechnet Pix nicht.
 
 Beim Klingeln: **5 min** antippen zum Schlummern, **Halten** gedrückt halten zum Ausschalten, bis sich der Ring schließt. Danach fragt Pix, wie du dich fühlst; das hilft später beim Abstimmen. Reagiert niemand, klingelt es 10 Minuten, pausiert 5 und beginnt neu, bis eine Stunde nach der Weckzeit.
 

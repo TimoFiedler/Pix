@@ -230,6 +230,19 @@ t_pulse() { # Pulsmessung im Messdienst (Schnelltest mit virtuellem Sensor)
   cmd pulse-off; return $rc
 }
 
+t_pulse_window() { # Echte Nacht im Weckfenster: Puls wird durchgehend gemessen, jede Minute ein Wert
+  adb shell pm grant $PKG android.permission.BODY_SENSORS
+  adb shell pm grant $PKG android.permission.BODY_SENSORS_BACKGROUND 2>/dev/null
+  still; cmd pulse-on; cmd alarm --ei min 240 --ei early 30; cmd night
+  wait_log "TRACK_START .*test=false" 15 || { cmd pulse-off; return 1; }
+  (while :; do for b in 56 57 58 57; do adb emu sensor set heart-rate $b; sleep 0.7; done; done) >/dev/null 2>&1 &
+  local feeder=$! rc=0 n=0 end=$((SECONDS + 200))
+  while ((SECONDS < end)); do n=$(logs | grep -c "PULSE bpm=5[678]"); ((n >= 2)) && break; sleep 3; done
+  ((n >= 2)) || { say "nur $n Pulswerte"; rc=1; }
+  no_log "RING_START" || rc=1 # normaler Puls ohne Bewegung weckt nicht
+  kill $feeder; wait $feeder 2>/dev/null; cmd pulse-off; return $rc
+}
+
 t_smart_then_killed() { # Früh geweckt, nicht reagiert, Prozess stirbt: es muss weiterklingeln
   still; cmd test --ei window 5 --ei deadline 60
   wait_log "TRACK_START" 10 || return 1; sleep 8; shake

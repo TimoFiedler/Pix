@@ -10,7 +10,9 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -21,6 +23,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -38,19 +41,22 @@ import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.timofiedler.sleepalarm.core.Mood
 import io.github.timofiedler.sleepalarm.core.NightLog
 import io.github.timofiedler.sleepalarm.core.NightStats
+import io.github.timofiedler.sleepalarm.core.Phase4
 import io.github.timofiedler.sleepalarm.core.Sensitivity
+import io.github.timofiedler.sleepalarm.core.SleepPhases
 import io.github.timofiedler.sleepalarm.core.WindowCheck
 import kotlin.math.abs
 import kotlin.math.ceil
 
 /** Bewegung und Puls untereinander mit gemeinsamer Zeitachse; bewusst keine zweite y-Achse. */
 @Composable
-fun NightScreen(n: NightLog, sensitivity: Sensitivity, padding: PaddingValues, back: () -> Unit, share: () -> Unit) {
+fun NightScreen(n: NightLog, phases: SleepPhases?, sensitivity: Sensitivity, padding: PaddingValues, back: () -> Unit, share: () -> Unit) {
     var touched by remember(n) { mutableStateOf<Long?>(null) }
     val s = remember(n) { NightStats.of(n) }
     val start = n.plan.trackStart; val end = maxOf(n.end, n.plan.deadline, start + 60_000)
@@ -75,6 +81,7 @@ fun NightScreen(n: NightLog, sensitivity: Sensitivity, padding: PaddingValues, b
                 }
             }
         }
+        if (phases != null) item { PhaseCard(phases, s) }
         item { WindowCard(WindowCheck.of(n, sensitivity), sensitivity) }
         item {
             PixCard {
@@ -135,6 +142,48 @@ fun NightScreen(n: NightLog, sensitivity: Sensitivity, padding: PaddingValues, b
                 TextButton(back) { Text("Zurück") }
             }
         }
+    }
+}
+
+private val PHASES = listOf(Phase4.AWAKE to "Wach", Phase4.REM to "Traum", Phase4.LIGHT to "Leicht", Phase4.DEEP to "Tief")
+
+/** Phasen der Health-App: je Phase eine beschriftete Zeile, die Lage trägt die Aussage, nicht die Farbe. */
+@Composable
+private fun PhaseCard(p: SleepPhases, s: NightStats) = PixCard {
+    val start = p.blocks.first().start; val end = p.blocks.maxOf { it.end }
+    val woken = s.wokenAt
+    val from = woken?.let { p.at(it - 60_000) }
+    val c = MaterialTheme.colorScheme
+    Column {
+        Text("Schlafphasen", style = MaterialTheme.typography.titleLarge)
+        Text(
+            "Aus deiner Health-App" + when (from) {
+                null -> ""
+                Phase4.AWAKE -> ". Beim Klingeln warst du schon wach."
+                Phase4.REM -> ". Geweckt aus dem Traumschlaf."
+                Phase4.LIGHT -> ". Geweckt aus leichtem Schlaf."
+                Phase4.DEEP -> ". Geweckt aus dem Tiefschlaf."
+            }, style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant,
+        )
+    }
+    val minutes = p.minutes
+    PHASES.forEach { (phase, label) ->
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(label, Modifier.width(48.dp), style = MaterialTheme.typography.labelMedium)
+            Canvas(Modifier.weight(1f).height(18.dp).semantics { contentDescription = "$label ${formatDuration(minutes.getValue(phase))}" }) {
+                val x = { t: Long -> (t - start).toFloat() / (end - start) * size.width }
+                drawLine(c.outlineVariant, Offset(0f, size.height / 2), Offset(size.width, size.height / 2))
+                p.blocks.filter { it.phase == phase }.forEach {
+                    drawRoundRect(c.primary, Offset(x(it.start), 0f), Size(maxOf(2.dp.toPx(), x(it.end) - x(it.start)), size.height), CornerRadius(4.dp.toPx()))
+                }
+                if (woken != null && woken in start..end) drawLine(c.tertiary, Offset(x(woken), 0f), Offset(x(woken), size.height), 2.dp.toPx())
+            }
+            Text(formatDuration(minutes.getValue(phase)), Modifier.width(76.dp), style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.End, color = c.onSurfaceVariant)
+        }
+    }
+    Row(Modifier.fillMaxWidth().padding(start = 56.dp, end = 84.dp), Arrangement.SpaceBetween) {
+        Text(format(start, "HH:mm"), style = MaterialTheme.typography.labelSmall, color = c.onSurfaceVariant)
+        Text(format(end, "HH:mm"), style = MaterialTheme.typography.labelSmall, color = c.onSurfaceVariant)
     }
 }
 

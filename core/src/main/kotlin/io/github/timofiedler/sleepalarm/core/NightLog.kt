@@ -2,7 +2,7 @@ package io.github.timofiedler.sleepalarm.core
 
 /**
  * Textformat einer Nacht, eine Zeile je Ereignis. Anhängen genügt, ein Abbruch zerstört nichts:
- * `N,start,windowStart,deadline,test` / `E,zeit,bewegung` / `H,zeit,puls` / `X,zeit,ereignis`
+ * `N,start,windowStart,deadline,test` / `E,zeit,bewegung` / `H,zeit,puls,schwankung` / `X,zeit,ereignis`
  */
 data class NightLog(
     val plan: NightPlan,
@@ -16,7 +16,8 @@ data class NightLog(
     companion object {
         fun header(p: NightPlan) = "N,${p.trackStart},${p.windowStart},${p.deadline},${p.isTest}"
         fun epoch(e: Epoch) = "E,${e.endMs},${"%.1f".format(java.util.Locale.ROOT, e.activity)}"
-        fun pulse(at: Long, bpm: Float) = "H,$at,${"%.0f".format(java.util.Locale.ROOT, bpm)}"
+        /** [spread] = Streuung innerhalb der Messung; wird für die spätere Abstimmung nur mitgeschrieben. */
+        fun pulse(at: Long, bpm: Float, spread: Float = 0f) = "H,$at,${"%.0f,%.1f".format(java.util.Locale.ROOT, bpm, spread)}"
         fun event(at: Long, text: String) = "X,$at,${text.replace('\n', ' ')}"
 
         /** Unvollständige oder unlesbare Zeilen werden übersprungen. */

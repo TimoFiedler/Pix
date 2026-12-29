@@ -12,6 +12,7 @@ import com.google.android.gms.wearable.Wearable
 import com.google.android.gms.wearable.WearableListenerService
 import io.github.timofiedler.sleepalarm.core.AlarmConfig
 import io.github.timofiedler.sleepalarm.core.NightLog
+import io.github.timofiedler.sleepalarm.core.SleepPhases
 import io.github.timofiedler.sleepalarm.core.Sync
 import java.io.File
 import java.util.concurrent.CopyOnWriteArraySet
@@ -99,6 +100,18 @@ class Repo(context: Context) {
     }
 
     fun nights(): List<NightLog> = files().mapNotNull { NightLog.parse(it.readText()) }
+
+    fun phases(deadline: Long): SleepPhases? =
+        phaseFile(deadline).takeIf { it.exists() }?.let { SleepPhases.decode(it.readText()) }?.takeIf { it.blocks.isNotEmpty() }
+
+    fun savePhases(deadline: Long, p: SleepPhases) {
+        phaseDir.mkdirs()
+        phaseFile(deadline).writeText(p.encode())
+        changed()
+    }
+
+    private val phaseDir = File(app.filesDir, "phases")
+    private fun phaseFile(deadline: Long) = File(phaseDir, "$deadline.txt")
 
     fun file(deadline: Long) = File(dir, "$deadline.csv")
 

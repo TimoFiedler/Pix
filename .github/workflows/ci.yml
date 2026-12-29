@@ -50,11 +50,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        tests: [deadline killed, screen, doze reboot, missed quicktest, locked_reboot, motion smart_then_killed, night_killed, pulse buzz, bedtime tile, navigation, real_night, track_recovers]
+        tests: [deadline killed, screen, doze reboot, missed quicktest, locked_reboot, motion smart_then_killed, night_killed, pulse buzz, pulse_window, bedtime tile, navigation, real_night, track_recovers]
         api: [34]
         tag: [android-wear]
         include:
-          - { tests: deadline killed doze motion screen buzz tile navigation real_night, api: 36, tag: android-wear-signed }
+          - { tests: deadline killed doze motion screen buzz tile navigation real_night pulse, api: 36, tag: android-wear-signed }
+          - { tests: deadline killed screen, api: "37.0", tag: android-wear-signed }
+          - { tests: real_night pulse pulse_window track_recovers locked_reboot, api: "37.0", tag: android-wear-signed }
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6

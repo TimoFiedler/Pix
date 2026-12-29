@@ -14,7 +14,7 @@
 | Direct Boot | Zustand im gerätegeschützten Speicher | Klingelt nach nächtlichem Neustart vor der PIN-Eingabe. |
 | Messung | Beschleunigungssensor direkt statt Health Services | Funktioniert ohne Berechtigung und ohne Hersteller-Schlafmodell. |
 | Messbeginn | „Gute Nacht" oder automatisch 90 min vor dem Fenster | Vergesslich sein darf nichts kosten; weniger Akku. |
-| Puls | 45 s alle 5 min (im Fenster alle 2 min), standardmäßig aus | Optischer Sensor braucht viel Strom. Puls allein weckt nie. |
+| Puls | 45 s alle 5 min (im Fenster alle 2 min), standardmäßig aus | Optischer Sensor braucht viel Strom. Ab v0.3.0 siehe unten. |
 | Handy | Reine Zugabe, zeigt nur von der Uhr bestätigte Zeiten als gültig | Kein Irrtum, wenn die Verbindung fehlt. |
 | Konflikt Uhr/Handy | Neueste Änderung gewinnt | Einfach und nachvollziehbar. |
 | targetSdk 35 | nicht 36 | Mit 36 ändern sich die Pulsberechtigungen; unnötiges Risiko. |
@@ -31,4 +31,6 @@
 | Schlafauswertung | Nur „ruhig / leicht bewegt / unruhig" | Schlafphasen lassen sich aus Bewegung allein nicht seriös ableiten. |
 | Morgenbewertung | müde / okay / fit nach dem Ausschalten | Liefert die Daten für die Feinabstimmung, ohne Notizen zu führen. |
 | Früh wecken (v0.2.1) | Schwelle sinkt im Fenster, eine Bewegung reicht früher | Nach der ersten echten Nacht: Die alte Regel war für ruhige Schläfer zu streng. |
+| Puls (v0.3.0) | Weckt nach drei erhöhten Messungen auch allein, im Fenster durchgehend gemessen | Wunsch nach der ersten Nacht; hilft bei ruhigem Schlaf. |
+| Schlafphasen | Aus Health Connect gelesen, nicht selbst berechnet | Google Health nutzt trainierte Modelle; Pix lernt daraus nur die Empfindlichkeit. |
 | Lizenz | keine gewählt | Deine Entscheidung; ohne Lizenz gilt „alle Rechte vorbehalten". |

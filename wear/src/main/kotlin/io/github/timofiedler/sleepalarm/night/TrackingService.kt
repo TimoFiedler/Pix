@@ -83,8 +83,8 @@ class TrackingService : Service(), SensorEventListener {
                 }
             }
             pulse?.stop()
-            pulse = if (!config.heartRate) null else PulseSampler(this, handler) { t, bpm ->
-                store.append(p.deadline, NightLog.pulse(t, bpm))
+            pulse = if (!config.heartRate) null else PulseSampler(this, handler) { t, bpm, spread ->
+                store.append(p.deadline, NightLog.pulse(t, bpm, spread))
                 detector?.addPulse(t, bpm)
                 log("PULSE bpm=$bpm raised=${detector?.pulseRaised(t)}")
             }

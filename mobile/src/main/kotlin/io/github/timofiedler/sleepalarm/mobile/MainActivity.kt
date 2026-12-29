@@ -12,8 +12,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.FileProvider
+import androidx.health.connect.client.HealthConnectClient
+import androidx.health.connect.client.PermissionController
+import androidx.lifecycle.lifecycleScope
 import io.github.timofiedler.sleepalarm.core.NightLog
 import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private val repo by lazy { Repo(this) }
@@ -28,7 +33,22 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    override fun onResume() { super.onResume(); Repo.addListener(reload); reload(); repo.refresh() }
+    override fun onResume() { super.onResume(); Repo.addListener(reload); reload(); repo.refresh(); syncHealth() }
+
+    private var health = HealthState.UNAVAILABLE
+    private val healthPermission = registerForActivityResult(PermissionController.createRequestPermissionResultContract()) { granted ->
+        if (!granted.containsAll(Health.PERMISSIONS)) toast("Ohne Zugriff zeigt Pix keine Schlafphasen")
+        syncHealth()
+    }
+
+    private fun syncHealth() {
+        lifecycleScope.launch(Dispatchers.IO) {
+            val h = Health(this@MainActivity)
+            health = h.state()
+            reload()
+            if (health == HealthState.ALLOWED) h.sync(repo)
+        }
+    }
     override fun onPause() { Repo.removeListener(reload); super.onPause() }
 
     private val actions = PhoneActions(
@@ -39,10 +59,20 @@ class MainActivity : ComponentActivity() {
             getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("ADB", ADB_COMMAND))
             toast("Befehl kopiert")
         },
+        connectHealth = {
+            try { healthPermission.launch(Health.PERMISSIONS) } catch (e: RuntimeException) { toast("Health Connect lässt sich nicht öffnen") }
+        },
+        openHealth = {
+            try { startActivity(Intent(HealthConnectClient.ACTION_HEALTH_CONNECT_SETTINGS)) } catch (e: RuntimeException) { toast("Health Connect lässt sich nicht öffnen") }
+        },
         version = BuildConfig.VERSION_NAME,
     )
 
-    private fun load() = UiState(repo.shown, repo.watchConfig != null, repo.pending, repo.watchDeadline, repo.nights().filter { !it.plan.isTest })
+    private fun load(): UiState {
+        val nights = repo.nights().filter { !it.plan.isTest }
+        val phases = nights.mapNotNull { n -> repo.phases(n.plan.deadline)?.let { n.plan.deadline to it } }.toMap()
+        return UiState(repo.shown, repo.watchConfig != null, repo.pending, repo.watchDeadline, nights, health, phases)
+    }
 
     private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_LONG).show()
 

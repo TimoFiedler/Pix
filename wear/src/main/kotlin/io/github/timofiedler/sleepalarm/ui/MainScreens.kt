@@ -220,6 +220,9 @@ private fun MainScreen(ui: UiState, actions: UiActions, go: (String) -> Unit) {
             }
         }
         item { Toggle(spec, R.drawable.ic_alarm, "Wecker", c.enabled, daysText(c)) { on -> actions.change { it.copy(enabled = on) } } }
+        if (!c.heartRate && c.windowMinutes > 0) item {
+            Entry(spec, R.drawable.ic_ecg_heart, "Puls nutzen", "erkennt leichten Schlaf besser") { actions.change { it.copy(heartRate = true) } }
+        }
         ui.lastNight?.let { n ->
             item { Entry(spec, R.drawable.ic_insights, "Letzte Nacht", nightLine(n)) { go("night") } }
         }
