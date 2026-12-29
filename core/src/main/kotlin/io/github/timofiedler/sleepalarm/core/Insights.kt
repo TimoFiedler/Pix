@@ -28,8 +28,11 @@ sealed interface Insight {
             val week = nights.filter { it.deadline > now - 7 * DAY }
             val before = nights.filter { it.deadline <= now - 7 * DAY && it.deadline > now - 14 * DAY }
             return buildList {
-                if (week.size >= 3) add(Goal(week.count { it.minutes >= goalMinutes }, week.size))
-                val fresh = nights.filter { it.mood == Mood.FRESH }; val tired = nights.filter { it.mood == Mood.TIRED }
+                // Zur Schlafdauer nur Nächte, die ab dem Abend gemessen wurden
+                val whole = nights.filter { it.wholeNight }
+                val wholeWeek = week.filter { it.wholeNight }
+                if (wholeWeek.size >= 3) add(Goal(wholeWeek.count { it.minutes >= goalMinutes }, wholeWeek.size))
+                val fresh = whole.filter { it.mood == Mood.FRESH }; val tired = whole.filter { it.mood == Mood.TIRED }
                 if (fresh.size >= 2 && tired.size >= 2) {
                     val d = (fresh.avg { it.minutes } - tired.avg { it.minutes }).roundToInt()
                     if (abs(d) >= 15) add(MoodSleep(d))

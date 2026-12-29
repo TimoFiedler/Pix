@@ -69,6 +69,7 @@ import io.github.timofiedler.sleepalarm.core.WindowCheck
 import io.github.timofiedler.sleepalarm.design.Labels
 import java.time.DayOfWeek
 import java.time.LocalTime
+import java.time.ZoneId
 import kotlinx.coroutines.delay
 
 data class UiState(
@@ -80,13 +81,16 @@ data class UiState(
     val lastWindow: WindowCheck? = null,
     /** Akkustand in Prozent; 100 am Ladegerät. */
     val battery: Int = 100,
-)
+) {
+    /** Tag, dessen Weckzeit gerade gilt, auch bei ausgeschaltetem Wecker. */
+    fun nextDay(now: Long): DayOfWeek? = schedule.deadline?.let(::dayOf) ?: Planner.nextDay(config, now, ZoneId.systemDefault())
+}
 
 /** Eine Auswahlliste: Titel, Möglichkeiten, aktueller Index und Übernahme. */
 private class Choice(val title: String, val options: List<Pair<String, String?>>, val selected: Int, val pick: (Int) -> Unit)
 
 private val SENSITIVITY = listOf("Niedrig" to "nur bei deutlicher Bewegung", "Mittel" to "für die meisten passend", "Hoch" to "schon bei kleiner Bewegung")
-private val VOLUMES = listOf(30, 50, 70, 85, 100)
+private val VOLUMES = listOf(0, 30, 50, 70, 85, 100)
 private const val LOW_BATTERY = 30
 
 @Composable
@@ -100,7 +104,7 @@ fun MainApp(ui: UiState, actions: UiActions) = PixTheme {
                 val h = LocalHapticFeedback.current
                 ScreenScaffold(timeText = {}) { // Platz für den Zeitwähler
                     // Hat der nächste Wecktag eine eigene Zeit, wird diese gestellt
-                    val day = ui.schedule.deadline?.let(::dayOf)
+                    val day = ui.nextDay(System.currentTimeMillis())
                     val m = day?.let(c::minuteOn) ?: (c.hour * 60 + c.minute)
                     TimePicker(LocalTime.of(m / 60, m % 60), { t ->
                         h.performHapticFeedback(HapticFeedbackType.Confirm)
@@ -109,7 +113,7 @@ fun MainApp(ui: UiState, actions: UiActions) = PixTheme {
                     }, timePickerType = androidx.wear.compose.material3.TimePickerType.HoursMinutes24H)
                 }
             }
-            composable("settings") { SettingsScreen(c, actions) { nav.navigate(it) } }
+            composable("settings") { SettingsScreen(c, ui.state.test?.nap == true, actions) { nav.navigate(it) } }
             composable("days") { DaysScreen(c, actions) }
             composable("night") { ui.lastNight?.let { NightScreen(it, ui.lastWindow) } }
             composable("window") {
@@ -141,7 +145,7 @@ fun MainApp(ui: UiState, actions: UiActions) = PixTheme {
                 })
             }
             composable("volume") {
-                ChoiceScreen(Choice("Lautstärke", VOLUMES.map { "$it %" to null }, VOLUMES.indexOf(c.volume)) { i ->
+                ChoiceScreen(Choice("Lautstärke", VOLUMES.map { if (it == 0) "Automatisch" to "wie die Uhr, mindestens ${AlarmConfig.MIN_VOLUME} %" else "$it %" to null }, VOLUMES.indexOf(c.volume)) { i ->
                     actions.change { it.copy(volume = VOLUMES[i]) }
                 })
             }
@@ -270,7 +274,7 @@ private fun MainScreen(ui: UiState, actions: UiActions, go: (String) -> Unit) {
             }
         }
         item { Toggle(spec, R.drawable.ic_alarm, "Wecker", c.enabled, daysText(c)) { on -> actions.change { it.copy(enabled = on) } } }
-        val skipped = c.skipUntil.takeIf { it > now && c.enabled }
+        val skipped = c.skipAt.takeIf { it > now && c.enabled }
         if (skipped != null) item {
             Entry(spec, R.drawable.ic_alarm_on, "Doch wecken", "${formatDay(skipped, now)} ${formatTime(skipped)} fällt aus") { actions.skip(false) }
         } else if (s.deadline != null && s.snooze == null && !c.once && s.deadline!! - now < 24 * 3_600_000L) item {
@@ -314,7 +318,7 @@ private fun Hero(ui: UiState, now: Long, onClick: () -> Unit) {
             style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant,
         )
         Text(
-            next?.let(::formatTime) ?: "%02d:%02d".format(ui.config.hour, ui.config.minute),
+            next?.let(::formatTime) ?: (ui.nextDay(now)?.let(ui.config::minuteOn) ?: 0).let { "%02d:%02d".format(it / 60, it % 60) },
             fontSize = 50.sp, fontWeight = FontWeight.Bold, lineHeight = 54.sp,
             color = if (next == null) colors.outline else colors.primary,
         )
@@ -329,7 +333,7 @@ private fun Hero(ui: UiState, now: Long, onClick: () -> Unit) {
 }
 
 @Composable
-private fun SettingsScreen(c: AlarmConfig, actions: UiActions, go: (String) -> Unit) = PixList { spec ->
+private fun SettingsScreen(c: AlarmConfig, napping: Boolean, actions: UiActions, go: (String) -> Unit) = PixList { spec ->
     item { Heading(spec, "Wecken") }
     item { Entry(spec, R.drawable.ic_calendar_month, "Tage", daysText(c)) { go("days") } }
     item { Entry(spec, R.drawable.ic_wb_twilight, "Früh wecken", if (c.windowMinutes == 0) "aus" else "bis ${c.windowMinutes} min vorher") { go("window") } }
@@ -342,15 +346,15 @@ private fun SettingsScreen(c: AlarmConfig, actions: UiActions, go: (String) -> U
     if (c.sound) {
         item { Entry(spec, R.drawable.ic_music_note, "Weckton", Labels.of(c.tone).first) { go("tone") } }
         item { Entry(spec, R.drawable.ic_schedule, "Ton beginnt", Labels.delay(c.toneDelay)) { go("toneDelay") } }
-        item { Entry(spec, R.drawable.ic_volume_up, "Lautstärke", "${c.volume} %") { go("volume") } }
+        item { Entry(spec, R.drawable.ic_volume_up, "Lautstärke", if (c.volume == 0) "automatisch" else "${c.volume} %") { go("volume") } }
     }
     item { Entry(spec, R.drawable.ic_snooze, "Schlummern", "${c.snoozeMinutes} min") { go("snooze") } }
     item { Heading(spec, "Schlaf") }
     item { Entry(spec, R.drawable.ic_bedtime, "Schlafziel", formatDuration(c.goalMinutes)) { go("goal") } }
     item { Toggle(spec, R.drawable.ic_schedule, "Schlafenszeit", c.bedtimeReminder, "erinnern") { on -> actions.change { it.copy(bedtimeReminder = on) } } }
     item { Toggle(spec, R.drawable.ic_ecg_heart, "Puls messen", c.heartRate, "braucht etwas Akku") { on -> actions.change { it.copy(heartRate = on) } } }
-    item { Heading(spec, "Prüfen") }
-    item { Entry(spec, R.drawable.ic_science, "Schnelltest", "3 min, Bewegung weckt nach 1 min", onClick = actions.startTest) }
+    if (!napping) item { Heading(spec, "Prüfen") }
+    if (!napping) item { Entry(spec, R.drawable.ic_science, "Schnelltest", "3 min, Bewegung weckt nach 1 min", onClick = actions.startTest) }
 }
 
 private val DAY_SHORT = listOf("Mo", "Di", "Mi", "Do", "Fr", "Sa", "So")

@@ -28,7 +28,7 @@ class Backup(private val repo: Repo) {
         return nights.size
     }
 
-    /** Ergänzt vorhandene Nächte. Dateinamen aus der ZIP werden nie als Pfad benutzt, nur die Zahl darin zählt. */
+    /** Ergänzt fehlende Nächte, ersetzt keine neueren. Dateinamen aus der ZIP werden nie als Pfad benutzt, nur die Zahl darin zählt. */
     fun read(input: InputStream): Result {
         var nights = 0; var config: AlarmConfig? = null; var total = 0L
         ZipInputStream(input).use { zip ->
@@ -42,7 +42,16 @@ class Backup(private val repo: Repo) {
                 when {
                     e.name == CONFIG -> config = AlarmConfig.decode(text)
                     id == null -> Unit
-                    id.groupValues[1] == "nights" -> if (NightLog.parse(text)?.plan?.deadline == id.groupValues[2].toLong()) { repo.onNight(id.groupValues[2].toLong(), text); nights++ }
+                    id.groupValues[1] == "nights" -> {
+                        val key = id.groupValues[2].toLong(); val saved = NightLog.parse(text)
+                        if (saved?.plan?.deadline == key) {
+                            nights++
+                            // Neuere Fassung auf dem Handy behalten, z. B. mit nachgetragener Bewertung
+                            val mine = repo.file(key).takeIf { it.exists() }?.let { NightLog.parse(it.readText()) }
+                            if (mine == null || saved.end > mine.end) repo.onNight(key, text)
+                        }
+                    }
+                    repo.phases(id.groupValues[2].toLong()) != null -> Unit
                     else -> SleepPhases.decode(text).takeIf { it.blocks.isNotEmpty() }?.let { repo.savePhases(id.groupValues[2].toLong(), it) }
                 }
             }

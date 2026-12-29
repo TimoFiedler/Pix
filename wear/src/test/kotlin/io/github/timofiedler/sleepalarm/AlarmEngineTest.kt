@@ -101,6 +101,14 @@ class AlarmEngineTest {
         AlarmEngine.skipNext(app, false); assertEquals(deadline, AlarmEngine.preview(app).deadline)
     }
 
+    @Test fun `Schnelltest verdraengt kein Nickerchen, Beenden wirkt auch beim Schlummern`() {
+        enableIn(600); AlarmEngine.startNap(app, 20); val nap = Store(app).state.test
+        AlarmEngine.startTest(app); assertEquals(nap, Store(app).state.test)
+        AlarmEngine.updateState(app, "t") { io.github.timofiedler.sleepalarm.core.Planner.ringing(it, nap!!.deadline, true, nap.deadline) }
+        AlarmEngine.snooze(app); assertEquals(Phase.SNOOZED, Store(app).state.phase)
+        AlarmEngine.cancelTest(app); assertEquals(Phase.IDLE, Store(app).state.phase); assertNull(Store(app).state.test)
+    }
+
     @Test fun `Schlummern folgt der Einstellung`() {
         enableIn(20); AlarmEngine.updateConfig(app) { it.copy(snoozeMinutes = 10) }
         AlarmEngine.smartRing(app, AlarmEngine.preview(app).deadline!!, false); AlarmEngine.snooze(app)

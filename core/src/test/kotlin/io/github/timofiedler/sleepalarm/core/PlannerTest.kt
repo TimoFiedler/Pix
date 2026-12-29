@@ -58,7 +58,7 @@ class PlannerTest {
 
     @Test fun `Einschalten nach der Weckzeit klingelt nicht sofort`() {
         val now = t("2026-03-10T06:45")
-        val st = Planner.edited(cfg.copy(enabled = false), cfg, AlarmState(), now)
+        val st = Planner.edited(cfg.copy(enabled = false), cfg, AlarmState(), now, berlin)
         val s = Planner.plan(cfg, st, now, berlin)
         assertNull(s.ringNow)
         assertEquals(t("2026-03-11T06:30"), s.deadline)
@@ -127,9 +127,9 @@ class PlannerTest {
 
     @Test fun `Abschalten waehrend des Klingelns beendet es, Test laeuft weiter`() {
         val r = Planner.ringing(AlarmState(), 5, false, 5)
-        assertEquals(Phase.IDLE, Planner.edited(cfg, cfg.copy(enabled = false), r, 6).phase)
-        assertEquals(Phase.RINGING, Planner.edited(cfg, cfg.copy(enabled = false), r.copy(activeIsTest = true), 6).phase)
-        assertEquals(Phase.RINGING, Planner.edited(cfg, cfg.copy(minute = 31), r, 6).phase)
+        assertEquals(Phase.IDLE, Planner.edited(cfg, cfg.copy(enabled = false), r, 6, berlin).phase)
+        assertEquals(Phase.RINGING, Planner.edited(cfg, cfg.copy(enabled = false), r.copy(activeIsTest = true), 6, berlin).phase)
+        assertEquals(Phase.RINGING, Planner.edited(cfg, cfg.copy(minute = 31), r, 6, berlin).phase)
     }
 
     @Test fun `Messung startet automatisch vor dem Fenster`() {
@@ -186,12 +186,53 @@ class PlannerTest {
     }
 
     @Test fun `naechsten Wecker ueberspringen`() {
-        val c = cfg.copy(skipUntil = t("2026-03-10T06:30"))
-        val s = plan(c, AlarmState(), "2026-03-09T22:00")
-        assertEquals(t("2026-03-11T06:30"), s.deadline)
+        val c = cfg.copy(skipAt = t("2026-03-10T06:30"))
+        assertEquals(t("2026-03-11T06:30"), plan(c, AlarmState(), "2026-03-09T22:00").deadline)
         assertNull("wird auch nicht als verpasst nachgeholt", plan(c, AlarmState(), "2026-03-10T06:40").ringNow)
         assertEquals("nur an einem Tag in der Woche: eine Woche weiter", t("2026-03-16T06:30"),
-            plan(cfg.copy(days = 1, skipUntil = t("2026-03-09T06:30")), AlarmState(), "2026-03-08T22:00").deadline)
+            plan(cfg.copy(days = 1, skipAt = t("2026-03-09T06:30")), AlarmState(), "2026-03-08T22:00").deadline)
+    }
+
+    @Test fun `Ueberspringen unterdrueckt nichts anderes`() {
+        // Freitagabend Montag übersprungen, dann Sonntag dazugenommen: Sonntag klingelt
+        val fri = cfg.copy(days = AlarmConfig.WORKDAYS, skipAt = t("2026-03-16T06:30"))
+        assertEquals(t("2026-03-17T06:30"), plan(fri, AlarmState(), "2026-03-13T22:00").deadline)
+        assertEquals(t("2026-03-15T06:30"), plan(fri.toggled(DayOfWeek.SUNDAY), AlarmState(), "2026-03-13T22:00").deadline)
+        // Morgen übersprungen, dann neue Zeit für morgen: klingelt
+        val c = cfg.copy(skipAt = t("2026-03-10T06:30"))
+        assertEquals(t("2026-03-10T06:00"), plan(c.withTime(null, 6, 0), AlarmState(), "2026-03-09T22:00").deadline)
+        // Aus- und wieder eingeschaltet: klingelt
+        val off = c.copy(enabled = false).changedFrom(c); val on = off.copy(enabled = true).changedFrom(off)
+        assertEquals(0L, on.skipAt); assertEquals(c, c.changedFrom(c))
+    }
+
+    @Test fun `Aenderung an anderen Tagen laesst heute und die laufende Nacht in Ruhe`() {
+        val dl = t("2026-03-10T06:30"); val saturday = cfg.withDayTime(DayOfWeek.SATURDAY, 540)
+        // Früh geweckt und ausgeschaltet, dann Samstag geändert: 06:30 klingelt nicht noch einmal
+        val now = t("2026-03-10T06:15")
+        val kept = Planner.edited(cfg, saturday, AlarmState(handledUntil = dl), now, berlin)
+        assertEquals(dl, kept.handledUntil); assertEquals(t("2026-03-11T06:30"), Planner.plan(saturday, kept, now, berlin).deadline)
+        // Heutige Zeit selbst geändert: gilt
+        val later = cfg.copy(minute = 45)
+        assertEquals(t("2026-03-10T06:45"), Planner.plan(later, Planner.edited(cfg, later, AlarmState(handledUntil = dl), now, berlin), now, berlin).deadline)
+        // Laufende Messung bleibt, solange ihre Weckzeit gilt
+        val evening = t("2026-03-09T22:35"); val night = AlarmState(nightForDeadline = dl)
+        assertEquals(dl, Planner.edited(cfg, saturday, night, evening, berlin).nightForDeadline)
+        assertEquals(0L, Planner.edited(cfg, later, night, evening, berlin).nightForDeadline)
+    }
+
+    @Test fun `ausgeschalteter Wecker kennt den Tag, der zuerst dran waere`() {
+        val c = cfg.withDayTime(DayOfWeek.SATURDAY, 540).copy(enabled = false)
+        val day = Planner.nextDay(c, t("2026-03-13T20:00"), berlin); assertEquals(DayOfWeek.SATURDAY, day)
+        assertEquals("07:00 gewählt heißt 07:00", t("2026-03-14T07:00"), Planner.nextDeadline(c.withTime(day, 7, 0), t("2026-03-13T20:00"), berlin))
+    }
+
+    @Test fun `abgeloestes Nickerchen klingelt nach dem Wecker nicht wieder`() {
+        val dl = t("2026-03-10T06:30"); val nap = TestPlan(dl - 1_000_000, dl - 120_000, dl - 120_000, nap = true)
+        val (c, s) = Planner.dismissed(cfg, Planner.ringing(AlarmState(test = nap), dl, false, dl), dl + 5_000)
+        assertNull(s.test); assertNull(Planner.plan(c, s, dl + 5_000, berlin).ringNow)
+        val future = nap.copy(deadline = dl + 600_000)
+        assertEquals("ein noch laufendes bleibt", future, Planner.dismissed(cfg, Planner.ringing(AlarmState(test = future), dl, false, dl), dl + 5_000).second.test)
     }
 
     @Test fun `Nickerchen klingelt neben dem echten Wecker und laesst die Messung laufen`() {

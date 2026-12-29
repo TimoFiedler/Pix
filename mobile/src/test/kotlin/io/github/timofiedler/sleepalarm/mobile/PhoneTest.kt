@@ -59,7 +59,7 @@ class PhoneTest {
     }
 
     private val week = listOf(sample(0), sample(1, 6.4), sample(2, 8.2), sample(4, 7.0), sample(5, 5.5))
-    private val ui = UiState(AlarmConfig(enabled = true, days = AlarmConfig.WORKDAYS), true, false, System.currentTimeMillis() + 7 * 3_600_000, week)
+    private val ui = AlarmConfig(enabled = true, days = AlarmConfig.WORKDAYS).let { UiState(it, true, false, next(it), week) }
     private var changed: AlarmConfig? = null
     private val calls = mutableListOf<String>()
     private val actions = PhoneActions({ changed = it(ui.config) }, { calls += "buzz $it" }, {}, {}, playTone = { calls += "tone $it" },
@@ -121,17 +121,21 @@ class PhoneTest {
 
     @Test fun `eigene Zeiten, Ueberspringen und Reserve`() {
         val c = ui.config.copy(dayTimes = mapOf(4 to 8 * 60))
-        show(ui.copy(config = c)); rule.onNodeWithText("Eigene Zeiten je Tag").performClick(); save("day_times")
+        show(ui.copy(config = c, deadline = next(c))); rule.onNodeWithText("Eigene Zeiten je Tag").performClick(); save("day_times")
         rule.onNodeWithText("Freitag").assertExists(); rule.onNodeWithText("Zurücksetzen").performClick(); assertTrue(changed!!.dayTimes.isEmpty())
-        rule.onNodeWithText("Diesen Wecker überspringen", substring = true).performClick(); assertEquals(next(c), changed!!.skipUntil)
-        rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Reservewecker stellen")); rule.onNodeWithText("Reservewecker stellen").performClick()
+        rule.onNodeWithText("Diesen Wecker überspringen", substring = true).performClick(); assertEquals(next(c), changed!!.skipAt)
+    }
+
+    @Test fun `Reservewecker fuer die naechste Nacht`() {
+        show(ui.copy(deadline = System.currentTimeMillis() + 8 * 3_600_000L))
+        rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Reservewecker stellen")); tapVisible(rule.onNodeWithText("Reservewecker stellen"))
         assertEquals("reserve", calls.last())
     }
 
     @Test fun `uebersprungener Wecker laesst sich zurueckholen`() {
         val skipped = next(ui.config)
-        show(ui.copy(config = ui.config.copy(skipUntil = skipped))); save("skipped")
-        rule.onNodeWithText(format(skipped, "HH:mm") + " fällt aus. Doch wecken", substring = true).performClick(); assertEquals(0L, changed!!.skipUntil)
+        val c = ui.config.copy(skipAt = skipped); show(ui.copy(config = c, deadline = next(c))); save("skipped")
+        rule.onNodeWithText(format(skipped, "HH:mm") + " fällt aus. Doch wecken", substring = true).performClick(); assertEquals(0L, changed!!.skipAt)
     }
 
     @Test fun `Sicherung und Wiederherstellung`() {
@@ -144,6 +148,28 @@ class PhoneTest {
         assertEquals(1, result.nights); assertEquals(AlarmTone.WAVES, result.config!!.tone); assertEquals(text, repo.file(n.plan.deadline).readText()); assertNotNull(repo.phases(n.plan.deadline))
     }
 
+    @Test fun `Wiederherstellen vor der ersten Verbindung schaltet den Wecker der Uhr nicht aus`() {
+        val repo = Repo(app); val watch = AlarmConfig(enabled = true, hour = 5, minute = 45, updatedAt = 50)
+        repo.restorePreferences(AlarmConfig(tone = AlarmTone.BELLS), {}); assertNull("noch nichts an die Uhr", repo.wanted)
+        repo.onStatus(watch.encode(), 1)
+        assertEquals(watch.copy(tone = AlarmTone.BELLS, updatedAt = 0), repo.wanted!!.copy(updatedAt = 0)); assertTrue(repo.pending)
+        repo.onStatus(watch.encode(), 1); assertEquals("nur einmal", AlarmTone.BELLS, repo.shown.tone)
+    }
+
+    @Test fun `Wiederherstellen behaelt neuere Naechte`() {
+        val repo = Repo(app); val old = "N,1,50,100,false\nE,40000,3.0"; val new = "$old\nX,90000,mood FRESH"
+        repo.onNight(100, old); val zip = java.io.ByteArrayOutputStream().also { Backup(repo).write(it) }.toByteArray()
+        repo.onNight(100, new); Backup(repo).read(zip.inputStream()); assertEquals(new, repo.file(100).readText())
+    }
+
+    @Test fun `nach fruehem Wecken gilt die Angabe der Uhr, Reserve nur fuer die naechsten 24 Stunden`() {
+        val far = System.currentTimeMillis() + 40 * 3_600_000L
+        show(ui.copy(config = AlarmConfig(enabled = true), deadline = far))
+        rule.onNodeWithText(format(far, "HH:mm")).assertExists()
+        rule.onNodeWithText("Diesen Wecker überspringen", substring = true).performClick(); assertEquals(far, changed!!.skipAt)
+        rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Uhr erinnert an die Schlafenszeit")); rule.onNodeWithText("Reservewecker stellen").assertDoesNotExist()
+    }
+
     @Test fun `fremde oder boesartige Sicherung richtet nichts an`() {
         val repo = Repo(app)
         fun zip(vararg e: Pair<String, String>) = java.io.ByteArrayOutputStream().also { o -> java.util.zip.ZipOutputStream(o).use { z -> e.forEach { (n, t) -> z.putNextEntry(java.util.zip.ZipEntry(n)); z.write(t.toByteArray()); z.closeEntry() } } }.toByteArray().inputStream()
@@ -152,7 +178,7 @@ class PhoneTest {
         assertTrue(repo.nights().isEmpty())
         // Wiederherstellen stellt den Wecker nicht um
         val mine = AlarmConfig(enabled = true, hour = 5, dayTimes = mapOf(1 to 2))
-        val merged = mine.withPreferencesOf(AlarmConfig(enabled = false, hour = 9, tone = AlarmTone.BELLS, skipUntil = 9))
+        val merged = mine.withPreferencesOf(AlarmConfig(enabled = false, hour = 9, tone = AlarmTone.BELLS, skipAt = 9))
         assertEquals(mine.copy(tone = AlarmTone.BELLS), merged)
     }
 

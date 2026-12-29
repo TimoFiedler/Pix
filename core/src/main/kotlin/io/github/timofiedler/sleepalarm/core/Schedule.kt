@@ -1,5 +1,6 @@
 package io.github.timofiedler.sleepalarm.core
 
+import java.time.DayOfWeek
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZonedDateTime
@@ -84,10 +85,14 @@ object Planner {
             val m = config.minuteOn(day.dayOfWeek)
             // Nicht existierende Zeiten (Sommerzeit) verschiebt ZonedDateTime um die Lücke nach vorn.
             val t = ZonedDateTime.of(day.atTime(m / 60, m % 60), zone).toInstant().toEpochMilli()
-            if (t > after) return t
+            if (t > after && t != config.skipAt) return t
         }
         return null
     }
+
+    /** Tag, dessen Zeit die nächste Klingelzeit bestimmt, auch bei ausgeschaltetem Wecker. */
+    fun nextDay(config: AlarmConfig, now: Long, zone: ZoneId): DayOfWeek? =
+        nextDeadline(config.copy(enabled = true, skipAt = 0), now, zone)?.let { Instant.ofEpochMilli(it).atZone(zone).dayOfWeek }
 
     fun plan(config: AlarmConfig, state: AlarmState, now: Long, zone: ZoneId): Schedule {
         val s = planWithoutWatchdog(config, state, now, zone)
@@ -101,7 +106,7 @@ object Planner {
     }
 
     private fun planWithoutWatchdog(config: AlarmConfig, state: AlarmState, now: Long, zone: ZoneId): Schedule {
-        val regular = nextDeadline(config, maxOf(state.handledUntil, now - GRACE, config.skipUntil), zone)
+        val regular = nextDeadline(config, maxOf(state.handledUntil, now - GRACE), zone)
         val test = state.test?.takeIf { it.deadline > now - GRACE }
         var s = Schedule(
             deadline = regular?.takeIf { it > now },
@@ -168,15 +173,24 @@ object Planner {
         if (state.phase == Phase.IDLE) return config to state
         val base = state.copy(phase = Phase.IDLE, activeDeadline = 0, activeIsTest = false, ringStartedAt = 0, snoozeUntil = 0)
         if (state.activeIsTest) return config to base.copy(test = null)
-        val next = base.copy(handledUntil = maxOf(state.activeDeadline, now), nightForDeadline = 0)
+        val next = base.copy(handledUntil = maxOf(state.activeDeadline, now), nightForDeadline = 0,
+            // Ein Nickerchen, das der echte Wecker abgelöst hat, darf nicht gleich danach wieder klingeln.
+            test = state.test?.takeIf { it.deadline > now },
+        )
         return (if (config.once) config.copy(enabled = false) else config) to next
     }
 
-    /** Neue Einstellung übernehmen. Eine geänderte Weckzeit gilt ab jetzt und holt nichts nach. */
-    fun edited(old: AlarmConfig, new: AlarmConfig, state: AlarmState, now: Long): AlarmState {
+    /**
+     * Neue Einstellung übernehmen. Eine geänderte Weckzeit gilt ab jetzt und holt nichts nach.
+     * Was die Änderung nicht betrifft, bleibt: eine heute schon früh ausgeschaltete Klingelzeit und die laufende Messung.
+     */
+    fun edited(old: AlarmConfig, new: AlarmConfig, state: AlarmState, now: Long, zone: ZoneId): AlarmState {
         if (old.sameTiming(new)) return state
         val keepRinging = state.phase != Phase.IDLE && (new.enabled || state.activeIsTest)
-        val base = state.copy(handledUntil = now, nightForDeadline = 0)
+        val done = state.handledUntil.takeIf { it > now && old.enabled && nextDeadline(new, it - 1, zone) == it }
+        val handled = done ?: now
+        val night = state.nightForDeadline.takeIf { it != 0L && nextDeadline(new, handled, zone) == it } ?: 0
+        val base = state.copy(handledUntil = handled, nightForDeadline = night)
         return if (keepRinging || state.phase == Phase.IDLE) base
         else base.copy(phase = Phase.IDLE, activeDeadline = 0, activeIsTest = false, ringStartedAt = 0, snoozeUntil = 0)
     }

@@ -123,7 +123,7 @@ class ScreenshotTest(private val size: Int) {
 
     @Test fun `laufendes Nickerchen, uebersprungener Wecker und schwacher Akku`() {
         val nap = AlarmState(test = TestPlan(now, now + 1_200_000, now + 1_200_000, nap = true))
-        show { MainApp(ui.copy(config = config.copy(skipUntil = now + 3_600_000), state = nap), actions) }; save("nap_running")
+        show { MainApp(ui.copy(config = config.copy(skipAt = now + 3_600_000), state = nap), actions) }; save("nap_running")
         tap("Doch wecken"); assertEquals(listOf("skip false"), calls)
     }
 

@@ -119,7 +119,7 @@ class MainActivity : ComponentActivity() {
         if (uri != null) background("Wiederherstellen fehlgeschlagen") {
             val r = (contentResolver.openInputStream(uri) ?: throw IOException("nicht lesbar")).use { Backup(repo).read(it) }
             // Den Wecker nicht heimlich verstellen: Vorlieben ja, Weckzeit und Ein/Aus bleiben, wie sie sind.
-            r.config?.let { c -> runOnUiThread { repo.change({ it.withPreferencesOf(c) }) { m -> toast(m) } } }
+            r.config?.let { c -> runOnUiThread { repo.restorePreferences(c) { m -> toast(m) } } }
             "${r.nights} Nächte wiederhergestellt"
         }
     }

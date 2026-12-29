@@ -101,10 +101,11 @@ class RingService : Service() {
         val volume = (since / 60_000f).coerceIn(0.35f, 1f)
         try {
             player?.let { it.setVolume(volume, volume); return }
-            // Weckerlautstärke für die Dauer des Klingelns auf den eingestellten Wert bringen.
+            // Weckerlautstärke für die Dauer des Klingelns auf den gewählten Wert bringen; ohne Wahl nie leiser machen.
             val max = audio.getStreamMaxVolume(AudioManager.STREAM_ALARM)
             val current = audio.getStreamVolume(AudioManager.STREAM_ALARM)
-            val wanted = (max * config.volume + 99) / 100
+            val percent = { p: Int -> (max * p + 99) / 100 }
+            val wanted = if (config.volume == 0) maxOf(current, percent(AlarmConfig.MIN_VOLUME)) else percent(config.volume)
             if (current != wanted) {
                 try {
                     audio.setStreamVolume(AudioManager.STREAM_ALARM, wanted, 0)

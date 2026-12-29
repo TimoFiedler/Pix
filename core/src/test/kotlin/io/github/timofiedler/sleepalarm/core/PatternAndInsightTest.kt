@@ -37,6 +37,14 @@ class PatternAndInsightTest {
         assertEquals(listOf(Insight.Goal(2, 4), Insight.MoodSleep(130), Insight.Weekend(80), Insight.Trend(10), Insight.Snoozing(10)), Insight.of(nights, 480, now, zone))
     }
 
+    @Test fun `erst gegen Morgen gemessene Naechte sagen nichts zur Schlafdauer`() {
+        val short = List(4) { n(it, 120, if (it < 2) Mood.FRESH else Mood.TIRED).copy(wholeNight = false) }
+        assertTrue(Insight.of(short, 480, now, zone).none { it is Insight.Goal || it is Insight.MoodSleep })
+        val plan = NightPlan(0, 90 * 60_000L, 120 * 60_000L, false); val e = (1..240).map { Epoch(it * 30_000L, 1f) }
+        assertFalse(NightStats.of(NightLog(plan, e, emptyList(), emptyList())).wholeNight)
+        assertTrue(NightStats.of(NightLog(plan.copy(windowStart = 100 * 60_000L), e, emptyList(), emptyList())).wholeNight)
+    }
+
     @Test fun `ohne genug Daten keine Behauptung`() {
         assertTrue(Insight.of(listOf(n(0, 480, Mood.FRESH), n(1, 300, Mood.TIRED)), 480, now, zone).isEmpty())
         assertTrue("Kurzmessungen zählen nicht", Insight.of(List(5) { n(it, 30) }, 480, now, zone).isEmpty())

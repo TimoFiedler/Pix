@@ -107,8 +107,8 @@ object AlarmEngine {
         val store = Store(context)
         val old = store.config
         val now = System.currentTimeMillis()
-        val new = change(old).let { if (it.updatedAt == old.updatedAt) it.copy(updatedAt = now) else it }
-        val state = Planner.edited(old, new, store.state, now)
+        val new = change(old).changedFrom(old).let { if (it.updatedAt == old.updatedAt) it.copy(updatedAt = now) else it }
+        val state = Planner.edited(old, new, store.state, now, ZoneId.systemDefault())
         val stopped = store.state.phase == Phase.RINGING && state.phase == Phase.IDLE
         store.save(new, state)
         if (stopped) RingService.stop(context)
@@ -120,6 +120,8 @@ object AlarmEngine {
     /** Schnelltest: Weckfenster beginnt nach [windowMs], spätestens nach [deadlineMs] klingelt es. */
     fun startTest(context: Context, windowMs: Long = 60_000, deadlineMs: Long = 3 * 60_000) {
         val now = System.currentTimeMillis()
+        // Test und Nickerchen teilen sich einen Platz: Ein laufendes Nickerchen darf nicht verschwinden.
+        if (Store(context).state.test?.let { it.nap && it.deadline > now } == true) return
         updateState(context, "test-start") { it.copy(test = TestPlan(now, now + windowMs, now + deadlineMs)) }
     }
 
@@ -150,10 +152,15 @@ object AlarmEngine {
     /** Nächste Klingelzeit ausfallen lassen; [false] nimmt es zurück. */
     fun skipNext(context: Context, skip: Boolean) {
         val next = preview(context).deadline
-        updateConfig(context) { it.copy(skipUntil = if (skip && next != null) next else 0) }
+        updateConfig(context) { it.copy(skipAt = if (skip && next != null) next else 0) }
     }
 
-    fun cancelTest(context: Context) = updateState(context, "test-cancel") { it.copy(test = null) }
+    /** Beendet Test oder Nickerchen, auch wenn es gerade klingelt oder schlummert. */
+    fun cancelTest(context: Context) {
+        val s = Store(context).state
+        if (s.phase != Phase.IDLE && s.activeIsTest) dismiss(context, "cancel")
+        else updateState(context, "test-cancel") { it.copy(test = null) }
+    }
 
     @Synchronized
     internal fun updateState(context: Context, cause: String, change: (AlarmState) -> AlarmState) {

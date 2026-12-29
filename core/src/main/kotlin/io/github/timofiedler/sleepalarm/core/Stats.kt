@@ -31,6 +31,8 @@ data class NightStats(
     val minutesEarly: Int,
     val snoozes: Int,
     val mood: Mood?,
+    /** Ab dem Abend gemessen ("Gute Nacht"); sonst beginnt die Messung erst kurz vor dem Weckfenster und sagt nichts über die Schlafdauer. */
+    val wholeNight: Boolean = true,
 ) {
     companion object {
         private const val MOVE = 60f
@@ -59,6 +61,7 @@ data class NightStats(
                 snoozes = n.events.count { it.second.startsWith("snooze ") },
                 mood = n.events.lastOrNull { it.second.startsWith("mood ") }?.second?.removePrefix("mood ")
                     ?.let { m -> Mood.entries.firstOrNull { it.name == m } },
+                wholeNight = start < n.plan.windowStart - Planner.BASELINE - 5 * Planner.MINUTE,
             )
         }
 

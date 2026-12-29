@@ -233,11 +233,14 @@ private fun AlarmTab(ui: UiState, actions: PhoneActions, padding: PaddingValues)
     /** Tag, für den gerade eine eigene Zeit gewählt wird. */
     var pickingDay by rememberSaveable { mutableStateOf<DayOfWeek?>(null) }
     val now = System.currentTimeMillis()
-    // Selbst gerechnet statt gemeldet: So stimmt die Anzeige auch, bevor die Uhr geantwortet hat.
-    val next = Planner.nextDeadline(c, maxOf(now, c.skipUntil), ZoneId.systemDefault())
-    val nextDay = next?.let { Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).dayOfWeek }
+    val zone = ZoneId.systemDefault()
+    // Bestätigt gilt die Angabe der Uhr: Nur sie weiß, ob der heutige Wecker schon erledigt ist.
+    // Bis sie eine Änderung bestätigt, selbst rechnen.
+    val next = ui.deadline.takeIf { ui.connectedOnce && !ui.pending && c.enabled && it > now } ?: Planner.nextDeadline(c, now, zone)
+    val nextDay = next?.let { Instant.ofEpochMilli(it).atZone(zone).dayOfWeek } ?: Planner.nextDay(c, now, zone)
+    val shownMinute = nextDay?.let(c::minuteOn) ?: (c.hour * 60 + c.minute)
     Page("Pix", padding, logo = true) {
-        item { HeroCard(ui, next, actions) { picking = true } }
+        item { HeroCard(ui, next, shownMinute, actions) { picking = true } }
         item {
             PixCard {
                 Text(if (c.once) "Klingelt einmal" else "Klingelt ${daysText(c)}", style = MaterialTheme.typography.titleMedium)
@@ -253,8 +256,9 @@ private fun AlarmTab(ui: UiState, actions: PhoneActions, padding: PaddingValues)
                 }
             }
         }
-        item { GoalCard(c, nextDay?.let(c::minuteOn) ?: (c.hour * 60 + c.minute), actions) }
-        if (next != null) item {
+        item { GoalCard(c, shownMinute, actions) }
+        // Die Uhr-App kennt nur Stunde und Minute und nimmt den nächsten Zeitpunkt: weiter weg wäre es der falsche Tag.
+        if (next != null && next + 5 * 60_000 < now + 24 * 3_600_000L) item {
             PixCard {
                 SettingRow(R.drawable.ic_phone_android, "Reserve am Handy", "Stellt in der Uhr-App deines Handys einen Wecker für ${format(next + 5 * 60_000, "HH:mm")}.")
                 FilledTonalButton({ actions.reserve(next) }, Modifier.fillMaxWidth()) { Text("Reservewecker stellen") }
@@ -273,10 +277,10 @@ private fun AlarmTab(ui: UiState, actions: PhoneActions, padding: PaddingValues)
 }
 
 @Composable
-private fun HeroCard(ui: UiState, next: Long?, actions: PhoneActions, pick: () -> Unit) {
+private fun HeroCard(ui: UiState, next: Long?, shownMinute: Int, actions: PhoneActions, pick: () -> Unit) {
     val c = ui.config
     val now = System.currentTimeMillis()
-    val skipped = c.skipUntil.takeIf { it > now && c.enabled }
+    val skipped = c.skipAt.takeIf { it > now && c.enabled }
     val cs = MaterialTheme.colorScheme
     val on = if (c.enabled) cs.onPrimaryContainer else cs.onSurfaceVariant
     Card(Modifier.fillMaxWidth(), MaterialTheme.shapes.large, CardDefaults.cardColors(if (c.enabled) cs.primaryContainer else cs.surfaceContainerHigh)) {
@@ -294,14 +298,14 @@ private fun HeroCard(ui: UiState, next: Long?, actions: PhoneActions, pick: () -
                     PixSwitch(c.enabled, "Wecker") { v -> actions.change { it.copy(enabled = v) } }
                 }
                 Text(
-                    next?.let { format(it, "HH:mm") } ?: "%02d:%02d".format(c.hour, c.minute),
+                    next?.let { format(it, "HH:mm") } ?: clock(shownMinute),
                     Modifier.clip(MaterialTheme.shapes.medium).clickable(onClickLabel = "Weckzeit ändern", role = Role.Button, onClick = pick),
                     color = on.copy(alpha = if (c.enabled) 1f else .6f), fontSize = 88.sp, lineHeight = 96.sp, fontWeight = FontWeight.Bold,
                 )
                 SyncLine(ui, on)
-                if (skipped != null) TextButton({ actions.change { it.copy(skipUntil = 0) } }, contentPadding = PaddingValues(0.dp)) {
+                if (skipped != null) TextButton({ actions.change { it.copy(skipAt = 0) } }, contentPadding = PaddingValues(0.dp)) {
                     Text("${format(skipped, "EEE HH:mm")} fällt aus. Doch wecken", color = on)
-                } else if (next != null && !c.once) TextButton({ actions.change { it.copy(skipUntil = next) } }, contentPadding = PaddingValues(0.dp)) {
+                } else if (next != null && !c.once) TextButton({ actions.change { it.copy(skipAt = next) } }, contentPadding = PaddingValues(0.dp)) {
                     Icon(painterResource(R.drawable.ic_event_busy), null, Modifier.size(20.dp), tint = on)
                     Text("  Diesen Wecker überspringen", color = on)
                 }
@@ -569,8 +573,10 @@ private fun ToneCard(c: AlarmConfig, actions: PhoneActions) = PixCard {
     }
     Text("Setzt ein", style = MaterialTheme.typography.titleMedium)
     Segments(AlarmConfig.TONE_DELAYS.map { if (it == 0) "sofort" else "$it s" }, AlarmConfig.TONE_DELAYS.indexOf(c.toneDelay)) { i -> actions.change { it.copy(toneDelay = AlarmConfig.TONE_DELAYS[i]) } }
-    var volume by remember(c.volume) { mutableFloatStateOf(c.volume.toFloat()) }
-    Text("Lautstärke ${volume.roundToInt()} %", style = MaterialTheme.typography.titleMedium)
-    Slider(volume, { volume = it }, Modifier.semantics { contentDescription = "Lautstärke" }, valueRange = 10f..100f, steps = 17,
+    val auto = c.volume == 0
+    var volume by remember(c.volume) { mutableFloatStateOf(if (auto) AlarmConfig.MIN_VOLUME.toFloat() else c.volume.toFloat()) }
+    var touched by remember(c.volume) { mutableStateOf(false) }
+    Text(if (auto && !touched) "Lautstärke wie an der Uhr, mindestens ${AlarmConfig.MIN_VOLUME} %" else "Lautstärke ${volume.roundToInt()} %", style = MaterialTheme.typography.titleMedium)
+    Slider(volume, { volume = it; touched = true }, Modifier.semantics { contentDescription = "Lautstärke" }, valueRange = 10f..100f, steps = 17,
         onValueChangeFinished = { val v = volume.roundToInt(); if (v != c.volume) actions.change { it.copy(volume = v) } })
 }

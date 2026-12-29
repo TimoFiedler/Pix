@@ -43,12 +43,21 @@ class Repo(context: Context) {
     val pending: Boolean get() = wanted?.let { Sync.accepts(watchConfig ?: AlarmConfig(), it) } ?: false
 
     fun change(f: (AlarmConfig) -> AlarmConfig, onError: (String) -> Unit) {
-        val new = f(shown).copy(updatedAt = Sync.stamp(shown, System.currentTimeMillis()))
+        val new = f(shown).changedFrom(shown).copy(updatedAt = Sync.stamp(shown, System.currentTimeMillis()))
         prefs.edit().putString("wanted", new.encode()).apply()
         changed()
         val r = PutDataMapRequest.create(Sync.CONFIG).apply { dataMap.putString(Sync.KEY_CONFIG, new.encode()) }
         client().putDataItem(r.asPutDataRequest().setUrgent())
             .addOnFailureListener { Log.w(TAG, "senden", it); onError("Senden fehlgeschlagen: ${it.message}") }
+    }
+
+    /**
+     * Vorlieben aus einer Sicherung übernehmen. Solange die Uhr ihren Wecker noch nie gemeldet hat, wird gewartet:
+     * Sonst würde der unbekannte Wecker der Uhr mit den Standardwerten überschrieben und ausgeschaltet.
+     */
+    fun restorePreferences(c: AlarmConfig, onError: (String) -> Unit) {
+        if (watchConfig == null) prefs.edit().putString("restore", c.encode()).apply()
+        else change({ it.withPreferencesOf(c) }, onError)
     }
 
     /** Probe auf der Uhr, Format siehe [Sync.BUZZ]; [done] meldet das Ergebnis in Worten. */
@@ -89,6 +98,10 @@ class Repo(context: Context) {
 
     fun onStatus(config: String, deadline: Long, problems: String? = null) {
         prefs.edit().putString("watch", config).putLong("deadline", deadline).putString("problems", problems).apply()
+        prefs.getString("restore", null)?.let { saved ->
+            prefs.edit().remove("restore").apply()
+            change({ it.withPreferencesOf(AlarmConfig.decode(saved)) }) {}
+        }
         changed()
         PixWidget.update(app)
     }
