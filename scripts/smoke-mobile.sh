@@ -34,7 +34,7 @@ scroll_tap() {
   local y
   for i in $(seq 12); do
     screen > "$T/ui.xml" || true
-    y=$(grep -oE "text=\"$1\"[^>]*bounds=\"[^\"]+\"" "$T/ui.xml" | head -1 | grep -oE '[0-9]+' | tail -1)
+    y=$(grep -oE "text=\"$1\"[^>]*bounds=\"[^\"]+\"" "$T/ui.xml" | head -1 | grep -oE '[0-9]+' | tail -1 || true) # nicht im Bild ist kein Fehler
     if [ -n "$y" ] && [ "$y" -lt $((h * 85 / 100)) ]; then echo "OK: $1"; tap "$1"; sleep 1; return 0; fi
     adb shell input swipe $((w / 2)) $((h * 65 / 100)) $((w / 2)) $((h * 45 / 100)) 600; sleep 1
   done
