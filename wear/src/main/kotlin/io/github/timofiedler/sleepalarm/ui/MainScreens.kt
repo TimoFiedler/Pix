@@ -312,7 +312,7 @@ fun windowText(w: WindowCheck): String = when (w.result) {
     WindowCheck.Result.NO_DATA -> "Messwerte fehlten (${w.coverage} %)"
     WindowCheck.Result.BATTERY -> "Akku war fast leer"
     WindowCheck.Result.STILL -> "Du lagst im Weckfenster ruhig"
-    WindowCheck.Result.MISSED -> "Bewegung um ${formatTime(w.wouldWake!!)} reichte nicht"
+    WindowCheck.Result.MISSED -> "${if (w.byPulse) "Puls" else "Bewegung"} um ${formatTime(w.wouldWake!!)} reichte nicht"
 }
 
 fun nightLine(n: NightStats): String =

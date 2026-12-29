@@ -26,25 +26,44 @@ data class SleepPhases(val blocks: List<PhaseBlock>) {
  * Vergleicht Pix mit den Phasen der Health-App: Welche Empfindlichkeit hätte in den gespeicherten
  * Nächten am häufigsten früh und außerhalb des Tiefschlafs geweckt?
  */
-data class Advice(val nights: Int, val good: Map<Sensitivity, Int>, val deep: Map<Sensitivity, Int>, val best: Sensitivity) {
+data class Advice(
+    val nights: Int,
+    /** Nächte, für die sich eine Einstellung überhaupt beurteilen lässt. */
+    val known: Map<Sensitivity, Int>,
+    val good: Map<Sensitivity, Int>,
+    val deep: Map<Sensitivity, Int>,
+    /** null: Keine Einstellung hätte überwiegend gut geweckt, also kein Vorschlag. */
+    val best: Sensitivity?,
+) {
     companion object {
         const val MIN_NIGHTS = 3
 
+        /** Nacht mit genügend Messwerten im Weckfenster und Phasen, die bis dorthin reichen. */
+        private fun usable(n: NightLog, p: SleepPhases): Boolean =
+            WindowCheck.of(n, Sensitivity.MEDIUM).result in setOf(WindowCheck.Result.EARLY, WindowCheck.Result.STILL, WindowCheck.Result.MISSED) &&
+                p.blocks.isNotEmpty() && p.blocks.maxOf { it.end } > n.plan.windowStart
+
+        fun usable(nights: List<Pair<NightLog, SleepPhases>>): Int = nights.count { usable(it.first, it.second) }
+
         fun of(nights: List<Pair<NightLog, SleepPhases>>): Advice? {
-            // Nur Nächte mit Weckfenster und Phasen, die bis dorthin reichen
-            val usable = nights.filter { (n, p) ->
-                n.plan.deadline > n.plan.windowStart && p.blocks.isNotEmpty() && p.blocks.maxOf { it.end } > n.plan.windowStart
-            }
-            if (usable.size < MIN_NIGHTS) return null
-            val good = mutableMapOf<Sensitivity, Int>(); val deep = mutableMapOf<Sensitivity, Int>()
+            val used = nights.filter { usable(it.first, it.second) }
+            if (used.size < MIN_NIGHTS) return null
+            val known = mutableMapOf<Sensitivity, Int>(); val good = mutableMapOf<Sensitivity, Int>(); val deep = mutableMapOf<Sensitivity, Int>()
             for (s in Sensitivity.entries) {
-                val phases = usable.mapNotNull { (n, p) -> LightSleepDetector.replay(n, s)?.let { t -> p.at(t - Planner.MINUTE) } }
-                good[s] = phases.count { it != Phase4.DEEP }
-                deep[s] = phases.count { it == Phase4.DEEP }
+                var k = 0; var g = 0; var d = 0
+                for ((n, p) in used) {
+                    val wake = LightSleepDetector.replay(n, s)
+                    // Früh geweckt endet die Aufzeichnung. Ob eine trägere Einstellung später geklingelt hätte, ist unbekannt.
+                    if (wake == null && n.events.any { it.second == "ring SMART" }) continue
+                    k++
+                    if (wake != null) if (p.at(wake.at - Planner.MINUTE) == Phase4.DEEP) d++ else g++
+                }
+                known[s] = k; good[s] = g; deep[s] = d
             }
-            // Tiefschlaf-Treffer wiegen doppelt; bei Gleichstand die vorsichtigere Einstellung
-            val best = Sensitivity.entries.maxBy { good.getValue(it) - 2 * deep.getValue(it) }
-            return Advice(usable.size, good, deep, best)
+            // Tiefschlaf-Treffer wiegen doppelt; bei Gleichstand gewinnt die vorsichtigere Einstellung
+            fun score(s: Sensitivity) = (good.getValue(s) - 2f * deep.getValue(s)) / known.getValue(s)
+            val best = Sensitivity.entries.filter { known.getValue(it) >= MIN_NIGHTS && score(it) > 0 }.maxByOrNull(::score)
+            return Advice(used.size, known, good, deep, best)
         }
     }
 }

@@ -37,6 +37,7 @@ import io.github.timofiedler.sleepalarm.core.Mood
 import io.github.timofiedler.sleepalarm.core.NightStats
 import io.github.timofiedler.sleepalarm.core.Planner
 import io.github.timofiedler.sleepalarm.core.Rest
+import io.github.timofiedler.sleepalarm.core.Sensitivity
 import io.github.timofiedler.sleepalarm.core.WeekStats
 import io.github.timofiedler.sleepalarm.design.CookieShape
 import java.time.Instant
@@ -81,7 +82,9 @@ private val LEVELS = listOf("niedrig", "mittel", "hoch")
 /** Verbindung zu den Schlafphasen der Health-App und was Pix daraus für dich ableitet. */
 @Composable
 private fun HealthCard(ui: UiState, actions: PhoneActions) {
-    val advice = remember(ui.nights, ui.phases) { Advice.of(ui.nights.mapNotNull { n -> ui.phases[n.plan.deadline]?.let { n to it } }) }
+    val pairs = remember(ui.nights, ui.phases) { ui.nights.mapNotNull { n -> ui.phases[n.plan.deadline]?.let { n to it } } }
+    val advice = remember(pairs) { Advice.of(pairs) }
+    val best = advice?.best
     PixCard {
         when {
             ui.health == HealthState.NOT_ALLOWED -> {
@@ -92,19 +95,20 @@ private fun HealthCard(ui: UiState, actions: PhoneActions) {
                 HealthHead("Noch keine Schlafphasen", "Öffne morgens zuerst deine Health-App, damit sie die Nacht lädt, und lass sie Schlaf mit Health Connect synchronisieren.")
                 FilledTonalButton(actions.openHealth, Modifier.fillMaxWidth()) { Text("Health Connect öffnen") }
             }
-            advice == null -> HealthHead("Pix lernt noch", "${ui.phases.size} von ${Advice.MIN_NIGHTS} Nächten mit Schlafphasen. Danach schlägt Pix die passende Empfindlichkeit vor.")
-            advice.best == ui.config.sensitivity -> HealthHead("Empfindlichkeit passt", adviceText(advice))
+            advice == null -> HealthHead("Pix lernt noch", "${Advice.usable(pairs)} von ${Advice.MIN_NIGHTS} vollständigen Nächten mit Schlafphasen. Danach schlägt Pix die passende Empfindlichkeit vor.")
+            best == null -> HealthHead("Noch kein klarer Vorschlag", "In ${advice.nights} Nächten hätte keine Einstellung überwiegend zu einem guten Zeitpunkt geweckt. Ein größeres Weckfenster oder die Pulsmessung können helfen.")
+            best == ui.config.sensitivity -> HealthHead("Empfindlichkeit passt", adviceText(advice, best))
             else -> {
-                HealthHead("Besser: ${LEVELS[advice.best.ordinal]}", adviceText(advice))
-                Button({ actions.change { it.copy(sensitivity = advice.best) } }, Modifier.fillMaxWidth()) { Text("Empfindlichkeit übernehmen") }
+                HealthHead("Besser: ${LEVELS[best.ordinal]}", adviceText(advice, best))
+                Button({ actions.change { it.copy(sensitivity = best) } }, Modifier.fillMaxWidth()) { Text("Empfindlichkeit übernehmen") }
             }
         }
     }
 }
 
-fun adviceText(a: Advice): String {
-    val good = a.good.getValue(a.best); val deep = a.deep.getValue(a.best)
-    return "Mit „${LEVELS[a.best.ordinal]}\" hätte Pix in $good von ${a.nights} Nächten früh und nicht aus dem Tiefschlaf geweckt" +
+fun adviceText(a: Advice, s: Sensitivity): String {
+    val good = a.good.getValue(s); val deep = a.deep.getValue(s)
+    return "Mit „${LEVELS[s.ordinal]}\" hätte Pix in $good von ${a.known.getValue(s)} Nächten früh und nicht aus dem Tiefschlaf geweckt" +
         if (deep > 0) ", in $deep aus dem Tiefschlaf." else "."
 }
 

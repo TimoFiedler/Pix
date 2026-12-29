@@ -9,6 +9,7 @@ import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.os.Handler
 import android.os.PowerManager
+import android.os.SystemClock
 import io.github.timofiedler.sleepalarm.core.Planner
 import io.github.timofiedler.sleepalarm.log
 import kotlin.math.sqrt
@@ -23,6 +24,8 @@ class PulseSampler(private val context: Context, private val handler: Handler, p
         .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "sleepalarm:pulse").apply { setReferenceCounted(false) }
     private val values = mutableListOf<Float>()
     private var last: Float? = null
+    private var lastAt = 0L
+    private var events = 0
     private var lastStart = 0L
     private var running = false
     private var continuous = false
@@ -35,7 +38,7 @@ class PulseSampler(private val context: Context, private val handler: Handler, p
         val sensor = sensors.getDefaultSensor(Sensor.TYPE_HEART_RATE)
         if (sensor == null || !allowed(context)) { if (lastStart == 0L) log("PULSE_UNAVAILABLE sensor=${sensor != null}"); lastStart = now; return }
         lastStart = now
-        values.clear(); last = null
+        values.clear(); last = null; events = 0
         running = sensors.registerListener(this, sensor, SensorManager.SENSOR_DELAY_NORMAL, handler)
         if (running) next(when { continuous -> Planner.MINUTE; test -> 8_000L; else -> 45_000L })
     }
@@ -46,14 +49,29 @@ class PulseSampler(private val context: Context, private val handler: Handler, p
     }
 
     private val finish = Runnable {
-        // Der Sensor meldet nur Änderungen: Blieb der Puls gleich, gilt der letzte Wert weiter.
-        if (values.isEmpty()) last?.let { values += it }
+        // Der Sensor meldet nur Änderungen: Blieb der Puls gleich, gilt der letzte Wert kurz weiter.
+        // Nicht länger, sonst sähe ein einzelner Ausreißer nach anhaltend erhöhtem Puls aus.
+        if (values.isEmpty() && SystemClock.elapsedRealtime() - lastAt < CARRY_MS) last?.let { values += it }
         if (values.isNotEmpty()) {
             val median = values.sorted()[values.size / 2]
             onPulse(System.currentTimeMillis(), median, spread(values))
         } else log("PULSE_NONE rejected=$rejected")
         values.clear()
-        if (continuous) next(Planner.MINUTE) else stop()
+        val silent = events == 0
+        events = 0
+        if (!continuous) stop()
+        else {
+            // Eine Minute ohne jede Meldung: neu anmelden, dann liefert der Sensor sofort einen frischen Wert.
+            if (silent) renew()
+            if (running) next(Planner.MINUTE) else if (wakeLock.isHeld) wakeLock.release()
+        }
+    }
+
+    private fun renew() {
+        sensors.unregisterListener(this)
+        val sensor = sensors.getDefaultSensor(Sensor.TYPE_HEART_RATE)
+        running = sensor != null && sensors.registerListener(this, sensor, SensorManager.SENSOR_DELAY_NORMAL, handler)
+        log("PULSE_RENEW ok=$running")
     }
 
     fun stop() {
@@ -65,15 +83,18 @@ class PulseSampler(private val context: Context, private val handler: Handler, p
     }
 
     override fun onSensorChanged(event: SensorEvent) {
+        events++
         // Ohne Hautkontakt meldet der Sensor 0 oder "unzuverlässig".
         if (event.accuracy >= SensorManager.SENSOR_STATUS_ACCURACY_LOW && event.values[0] in 30f..220f) {
-            values += event.values[0]; last = event.values[0]
+            values += event.values[0]; last = event.values[0]; lastAt = SystemClock.elapsedRealtime()
         } else { rejected = "${event.values[0]}/${event.accuracy}"; last = null }
     }
 
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
 
     companion object {
+        private const val CARRY_MS = 90_000L
+
         fun allowed(c: Context) = c.checkSelfPermission(Manifest.permission.BODY_SENSORS) == PackageManager.PERMISSION_GRANTED
 
         /** Standardabweichung in Schlägen pro Minute. */

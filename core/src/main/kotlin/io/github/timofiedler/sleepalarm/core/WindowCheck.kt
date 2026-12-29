@@ -10,6 +10,8 @@ data class WindowCheck(
     val strongest: Int,
     /** Wann die heutige Erkennung bei der angegebenen Empfindlichkeit geweckt hätte. */
     val wouldWake: Long?,
+    /** Auslöser war allein der Puls, nicht eine Bewegung. */
+    val byPulse: Boolean = false,
 ) {
     enum class Result {
         /** Früh geweckt. */
@@ -44,7 +46,8 @@ data class WindowCheck(
                 would != null -> Result.MISSED
                 else -> Result.STILL
             }
-            return WindowCheck(result, (length / Planner.MINUTE).toInt(), coverage, (epochs.maxOfOrNull { it.activity } ?: 0f).toInt(), would)
+            return WindowCheck(result, (length / Planner.MINUTE).toInt(), coverage, (epochs.maxOfOrNull { it.activity } ?: 0f).toInt(), would?.at,
+                if (early) n.events.any { it.second == "smart ${Wake.PULSE}" } else would?.byPulse ?: false)
         }
     }
 }

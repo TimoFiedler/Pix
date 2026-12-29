@@ -127,7 +127,7 @@ class DetectionTest {
     @Test fun `gestern erkannt heisst wie live erkannt`() {
         val n = logged(calm.map { if (it.endMs == 95 * min || it.endMs == 97 * min) it.copy(activity = 120f) else it })
         val live = detector(); val at = n.epochs.first { live.add(it) != null }.endMs
-        assertEquals(at, LightSleepDetector.replay(n, Sensitivity.MEDIUM))
+        assertEquals(at, LightSleepDetector.replay(n, Sensitivity.MEDIUM)!!.at)
     }
 
     @Test fun `unruhiger Schlaefer hebt die eigene Schwelle an`() {
@@ -171,6 +171,22 @@ class DetectionTest {
 
     @Test fun `Anstieg zieht das Vergleichsmittel nicht mit hoch`() {
         assertTrue(withPulse { 60f }.pulseStaysRaised(119 * min))
+    }
+
+    @Test fun `wenige Werte vor dem Fenster werden durch spaetere ergaenzt`() {
+        val d = detector(); d.addPulse(70 * min, 52f); d.addPulse(80 * min, 52f)
+        for (m in 91..104) d.addPulse(m * min, 52f)
+        for (m in 105..107) d.addPulse(m * min, 62f)
+        assertTrue(d.pulseStaysRaised(107 * min))
+    }
+
+    @Test fun `Erklaerung unterscheidet Puls und Bewegung`() {
+        val pulse = (0..17).map { it * 5 * min to 52f } + (91..119).map { it * min to 62f }
+        val missed = WindowCheck.of(NightLog(plan, calm, pulse, emptyList()), Sensitivity.MEDIUM)
+        assertEquals(WindowCheck.Result.MISSED, missed.result); assertTrue(missed.byPulse)
+        val early = listOf(100 * min to "smart pulse", 100 * min to "ring SMART")
+        assertTrue(WindowCheck.of(NightLog(plan, calm.take(200), pulse, early), Sensitivity.MEDIUM).byPulse)
+        assertFalse(WindowCheck.of(logged(calm.take(200), 100 * min to "smart moves=2", 100 * min to "ring SMART"), Sensitivity.MEDIUM).byPulse)
     }
 
     @Test fun `zu wenige Pulswerte zaehlen nicht`() {

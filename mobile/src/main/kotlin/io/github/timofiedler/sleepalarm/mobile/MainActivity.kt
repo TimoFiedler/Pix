@@ -23,7 +23,17 @@ import kotlinx.coroutines.launch
 class MainActivity : ComponentActivity() {
     private val repo by lazy { Repo(this) }
     private var ui by mutableStateOf(UiState())
-    private val reload: () -> Unit = { Repo.IO.execute { val s = load(); runOnUiThread { ui = s } } }
+    private val reload: () -> Unit = {
+        Repo.IO.execute {
+            val s = load()
+            runOnUiThread {
+                // Nacht kam gerade erst von der Uhr: gleich die Schlafphasen dazuholen
+                val arrived = s.health == HealthState.ALLOWED && s.nights.size > ui.nights.size && ui.health == HealthState.ALLOWED
+                ui = s
+                if (arrived) syncHealth()
+            }
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -35,7 +45,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() { super.onResume(); Repo.addListener(reload); reload(); repo.refresh(); syncHealth() }
 
-    private var health = HealthState.UNAVAILABLE
+    @Volatile private var health = HealthState.UNAVAILABLE
     private val healthPermission = registerForActivityResult(PermissionController.createRequestPermissionResultContract()) { granted ->
         if (!granted.containsAll(Health.PERMISSIONS)) toast("Ohne Zugriff zeigt Pix keine Schlafphasen")
         syncHealth()

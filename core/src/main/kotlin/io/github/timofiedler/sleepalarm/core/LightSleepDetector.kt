@@ -1,5 +1,12 @@
 package io.github.timofiedler.sleepalarm.core
 
+/** Weckmoment und Grund, z. B. "moves=2" oder "pulse". */
+data class Wake(val at: Long, val reason: String) {
+    val byPulse: Boolean get() = reason == PULSE
+
+    companion object { const val PULSE = "pulse" }
+}
+
 /**
  * Entscheidet im Weckfenster, ob jetzt ein guter Moment ist. Grundlage: Im Tiefschlaf liegt man
  * fast reglos, Bewegungen häufen sich im leichten Schlaf und beim Aufwachen.
@@ -64,7 +71,7 @@ class LightSleepDetector(private val plan: NightPlan, private val sensitivity: S
     private fun raisedFrom(now: Long): Float? {
         // Am besten die Zeit vor dem Fenster: Im Fenster kommt jede Minute ein Wert, die würden sie überstimmen.
         val older = pulse.filter { it.first < now - tuning.hrBaselineGapMs }
-        val before = older.filter { it.first <= plan.windowStart }.ifEmpty { older }.map { it.second }.sorted()
+        val before = (older.filter { it.first <= plan.windowStart }.takeIf { it.size >= tuning.hrMinValues } ?: older).map { it.second }.sorted()
         if (before.size < tuning.hrMinValues) return null
         val median = before[before.size / 2]
         return median + maxOf(tuning.hrRiseBpm, median * tuning.hrRiseShare)
@@ -103,7 +110,7 @@ class LightSleepDetector(private val plan: NightPlan, private val sensitivity: S
         if (e.activity < limit) {
             // Ohne Bewegung nur bei anhaltend erhöhtem Puls, und nicht gleich zu Beginn des Fensters.
             val pulseAlone = !plan.isTest && sensitivity != Sensitivity.LOW && progress >= singleFrom && pulseStaysRaised(e.endMs)
-            return if (pulseAlone) "pulse" else null
+            return if (pulseAlone) Wake.PULSE else null
         }
         if (plan.isTest) return "test-move"
         val moves = history.count { it.endMs > e.endMs - tuning.lookBackMs && it.activity >= limit }
@@ -118,12 +125,12 @@ class LightSleepDetector(private val plan: NightPlan, private val sensitivity: S
 
     companion object {
         /** Spielt eine aufgezeichnete Nacht durch: Wann hätte diese Erkennung geweckt? */
-        fun replay(n: NightLog, sensitivity: Sensitivity, tuning: Tuning = Tuning()): Long? {
+        fun replay(n: NightLog, sensitivity: Sensitivity, tuning: Tuning = Tuning()): Wake? {
             val d = LightSleepDetector(n.plan, sensitivity, tuning)
             var next = 0
             for (e in n.epochs) {
                 while (next < n.pulse.size && n.pulse[next].first <= e.endMs) n.pulse[next++].let { d.addPulse(it.first, it.second) }
-                if (d.add(e) != null) return e.endMs
+                d.add(e)?.let { return Wake(e.endMs, it) }
             }
             return null
         }

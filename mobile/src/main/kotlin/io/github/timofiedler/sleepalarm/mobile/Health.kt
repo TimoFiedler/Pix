@@ -59,7 +59,8 @@ class Health(private val context: Context) {
             val s = NightStats.of(n)
             if (s.minutes < 20) continue
             try {
-                val found = read(s.start - 4 * 60 * Planner.MINUTE, s.end + 4 * 60 * Planner.MINUTE)
+                // Weit zurück: Ohne "Gute Nacht" misst Pix erst gegen Morgen, die Health-App aber seit dem Abend.
+                val found = read(n.plan.deadline - DAY, n.plan.deadline + DAY / 2)
                 best(found, s.start, s.end)?.let { repo.savePhases(n.plan.deadline, it) }
             } catch (e: Exception) { Log.w(Repo.TAG, "Schlafphasen lesen", e); return }
         }

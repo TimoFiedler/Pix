@@ -35,4 +35,23 @@ class SleepPhasesTest {
         val a = Advice.of(List(4) { n })!!
         assertEquals(4, a.deep[Sensitivity.HIGH]); assertEquals(Sensitivity.LOW, a.best); assertEquals(4, a.good[Sensitivity.LOW])
     }
+
+    private val light = phases(Triple(0, 120, Phase4.LIGHT))
+
+    @Test fun `ohne Treffer kein Vorschlag`() {
+        val a = Advice.of(List(3) { night() to light })!!
+        assertNull(a.best); assertEquals(3, a.known[Sensitivity.LOW]); assertEquals(0, a.good[Sensitivity.HIGH])
+    }
+
+    @Test fun `frueh beendete Naechte sagen nichts ueber traegere Einstellungen`() {
+        val n = night(95 to 40f, 97 to 40f).let { it.copy(epochs = it.epochs.filter { e -> e.endMs <= 97 * min }, events = listOf(97 * min to "ring SMART")) }
+        val a = Advice.of(List(3) { n to light })!!
+        assertEquals(0, a.known[Sensitivity.LOW]); assertEquals(0, a.known[Sensitivity.MEDIUM]); assertEquals(3, a.known[Sensitivity.HIGH]); assertEquals(Sensitivity.HIGH, a.best)
+    }
+
+    @Test fun `Naechte ohne Messwerte im Fenster zaehlen nicht`() {
+        val good = night(95 to 40f, 97 to 40f) to light
+        val cut = night().let { it.copy(epochs = it.epochs.take(100), events = listOf(50 * min to "battery 9")) } to light
+        assertNull(Advice.of(listOf(good, cut, cut))); assertEquals(1, Advice.usable(listOf(good, cut, cut)))
+    }
 }

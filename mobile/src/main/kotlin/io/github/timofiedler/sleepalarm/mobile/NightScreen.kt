@@ -189,13 +189,14 @@ private fun PhaseCard(p: SleepPhases, s: NightStats) = PixCard {
 
 /** Beantwortet "Warum (nicht) früher?" in einem Satz und sagt, was hilft. */
 fun windowText(w: WindowCheck, sensitivity: Sensitivity): Pair<String, String> = when (w.result) {
-    WindowCheck.Result.EARLY -> "Früh geweckt" to "Pix hat im Weckfenster Bewegung erkannt."
+    WindowCheck.Result.EARLY -> "Früh geweckt" to if (w.byPulse) "Dein Puls war im Weckfenster anhaltend erhöht." else "Pix hat im Weckfenster Bewegung erkannt."
     WindowCheck.Result.OFF -> "Früh wecken war aus" to "Stelle unter „Wecker\" ein, wie viele Minuten vorher Pix wecken darf."
     WindowCheck.Result.NO_DATA -> "Messwerte fehlen" to "Im Weckfenster kamen nur ${w.coverage} % der Messwerte an. Leichter Schlaf ließ sich so nicht erkennen."
     WindowCheck.Result.BATTERY -> "Akku war fast leer" to "Pix hat die Messung beendet, damit der Wecker sicher klingelt."
     WindowCheck.Result.STILL -> "Du lagst ruhig" to "In den ${w.windowMinutes} min vor der Weckzeit gab es keine nennenswerte Bewegung (höchstens ${w.strongest} mg·s). " +
         if (sensitivity == Sensitivity.HIGH) "Ein größeres Weckfenster erhöht die Chance." else "Höhere Empfindlichkeit oder ein größeres Weckfenster erhöhen die Chance."
-    WindowCheck.Result.MISSED -> "Bewegung nicht genutzt" to "Um ${format(w.wouldWake!!, "HH:mm")} hast du dich bewegt, geweckt wurde trotzdem nicht. Mit der jetzigen Erkennung klingelt Pix in so einem Moment."
+    WindowCheck.Result.MISSED -> if (w.byPulse) "Puls nicht genutzt" to "Ab ${format(w.wouldWake!!, "HH:mm")} war dein Puls anhaltend erhöht, geweckt wurde trotzdem nicht. Mit der jetzigen Erkennung klingelt Pix in so einem Moment."
+    else "Bewegung nicht genutzt" to "Um ${format(w.wouldWake!!, "HH:mm")} hast du dich bewegt, geweckt wurde trotzdem nicht. Mit der jetzigen Erkennung klingelt Pix in so einem Moment."
 }
 
 @Composable
