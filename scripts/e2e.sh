@@ -50,6 +50,8 @@ current_vibration() {
     on { print }'
 }
 vibrating() { current_vibration | has "$PKG"; }
+# Letzte Vibrationen mit Ergebnis (beendet, verdrängt, ignoriert ...)
+vibration_history() { adb shell dumpsys vibrator_manager | grep -iE "$PKG|cancelled|superseded|ignored|status" | cut -c1-420 | tail -${1:-14}; }
 ring_fg() { adb shell dumpsys activity services $PKG | grep -A40 RingService | has "isForeground=true"; }
 ring_visible() { adb shell dumpsys activity activities | grep -E "ResumedActivity|topResumed" | has RingActivity; }
 
@@ -69,7 +71,7 @@ screen_info() {
 check_ringing() {
   local ok=0
   ring_fg || { say "RingService nicht im Vordergrund"; ok=1; }
-  vibrating || { say "keine Vibration laut dumpsys"; adb shell dumpsys vibrator_manager | cut -c1-200 | head -40; ok=1; }
+  vibrating || { say "keine Vibration laut dumpsys"; current_vibration | cut -c1-300; vibration_history; ok=1; }
   return $ok
 }
 
@@ -260,6 +262,23 @@ t_buzz() { # "Uhr vibrieren lassen" vom Handy: muss auch aus dem Hintergrund sp�
   adb shell input keyevent KEYCODE_HOME; sleep 1; cmd buzz; sleep 1
   vibrating || { say "keine Vibration aus dem Hintergrund"; adb shell dumpsys vibrator_manager | cut -c1-200 | head -40; return 1; }
   sleep 8; ! vibrating || { say "Probe hört nicht auf"; return 1; }
+}
+
+t_vibration_steady() { # Vibration läuft beim Klingeln ohne spürbare Lücken, früh geweckt wie zur Weckzeit
+  local round i miss gaps=0 bad=0
+  for round in 1 2 3 4; do
+    still; adb shell input keyevent KEYCODE_WAKEUP; adb shell input keyevent KEYCODE_HOME; sleep 1; clear_log
+    if ((round % 2)); then cmd test --ei window 4 --ei deadline 60; wait_log "TRACK_START" 15 || return 1; sleep 6; shake
+    else cmd test --ei window 6 --ei deadline 6; fi
+    wait_log "RING_START" 30 || return 1; miss=0
+    for i in $(seq 14); do
+      sleep 0.7
+      if vibrating; then miss=0; else miss=$((miss + 1)); gaps=$((gaps + 1)); say "Runde $round, Messung $i: keine Vibration"
+        ((miss == 2)) && { bad=1; current_vibration | cut -c1-300; vibration_history 20; }; fi
+    done
+    cmd dismiss; sleep 2
+  done
+  say "Lücken: $gaps von 56 Messungen"; return $bad
 }
 
 t_bedtime() { # Schlafenszeit-Erinnerung erscheint, "Gute Nacht" startet die Messung und räumt sie weg
