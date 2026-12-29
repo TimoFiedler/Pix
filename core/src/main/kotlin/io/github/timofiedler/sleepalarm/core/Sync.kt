@@ -9,13 +9,15 @@ object Sync {
     /** Uhr → Handy: Nachtprotokoll, gefolgt von der Klingelzeit. */
     const val NIGHT = "/night/"
 
-    /** Handy → Uhr: kurz vibrieren, zum Testen und Wiederfinden. */
+    /** Handy → Uhr: Probe. Inhalt leer (eingestelltes Muster), "v:MUSTER" oder "t:TON". */
     const val BUZZ = "/buzz"
 
     const val KEY_CONFIG = "config"
     const val KEY_DEADLINE = "deadline"
     const val KEY_PHASE = "phase"
     const val KEY_LOG = "log"
+    /** Fehlende Freigaben auf der Uhr, durch Komma getrennt. */
+    const val KEY_PROBLEMS = "problems"
 
     /** Übernehmen, wenn die Einstellung vom Handy neuer ist als die auf der Uhr. */
     fun accepts(current: AlarmConfig, incoming: AlarmConfig) = incoming.updatedAt > current.updatedAt

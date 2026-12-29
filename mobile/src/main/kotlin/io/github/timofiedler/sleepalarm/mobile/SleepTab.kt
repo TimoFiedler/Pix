@@ -33,6 +33,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.github.timofiedler.sleepalarm.core.Advice
+import io.github.timofiedler.sleepalarm.core.Insight
 import io.github.timofiedler.sleepalarm.core.Mood
 import io.github.timofiedler.sleepalarm.core.NightStats
 import io.github.timofiedler.sleepalarm.core.Planner
@@ -43,6 +44,8 @@ import io.github.timofiedler.sleepalarm.design.CookieShape
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import java.util.Locale
+import kotlin.math.abs
 
 fun moodText(m: Mood) = when (m) { Mood.TIRED -> "müde"; Mood.OKAY -> "okay"; Mood.FRESH -> "fit" }
 fun moodIcon(m: Mood) = when (m) { Mood.TIRED -> R.drawable.ic_battery_low; Mood.OKAY -> R.drawable.ic_wb_twilight; Mood.FRESH -> R.drawable.ic_bolt }
@@ -72,9 +75,27 @@ fun SleepTab(ui: UiState, actions: PhoneActions, padding: PaddingValues, open: (
             item { WeekCard(week, ui.config.goalMinutes, open) }
             item { WeekTiles(week) }
         }
+        val insights = Insight.of(stats, ui.config.goalMinutes, System.currentTimeMillis(), ZoneId.systemDefault())
+        if (insights.isNotEmpty()) item {
+            PixCard {
+                Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Badge(R.drawable.ic_lightbulb)
+                    Text("Was auffällt", style = MaterialTheme.typography.titleLarge)
+                }
+                insights.forEach { Text(insightText(it), style = MaterialTheme.typography.bodyLarge) }
+            }
+        }
         item { Text("Alle Nächte", Modifier.padding(start = 8.dp, top = 8.dp), style = MaterialTheme.typography.titleLarge) }
         items(stats.size) { i -> NightRow(stats[i]) { open(stats[i].deadline) } }
     }
+}
+
+fun insightText(i: Insight): String = when (i) {
+    is Insight.Goal -> if (i.hit == 0) "Dein Schlafziel hast du in den letzten 7 Tagen noch nicht erreicht." else "Du hast dein Schlafziel in ${i.hit} von ${i.of} Nächten erreicht."
+    is Insight.MoodSleep -> "Vor fitten Morgen hast du im Schnitt ${formatDuration(abs(i.minutes))} ${if (i.minutes > 0) "länger" else "kürzer"} geschlafen als vor müden."
+    is Insight.Weekend -> "Am Wochenende klingelt es ${formatDuration(abs(i.minutes))} ${if (i.minutes > 0) "später" else "früher"} als unter der Woche."
+    is Insight.Trend -> "Deine Nächte waren diese Woche ${if (i.points > 0) "ruhiger" else "unruhiger"} als letzte (${abs(i.points)} Prozentpunkte)."
+    is Insight.Snoozing -> "Du schlummerst im Schnitt %.1f Mal pro Nacht. Eine frühere Schlafenszeit könnte helfen.".format(Locale.GERMAN, i.tenths / 10f)
 }
 
 private val LEVELS = listOf("niedrig", "mittel", "hoch")

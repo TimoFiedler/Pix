@@ -9,7 +9,9 @@ import io.github.timofiedler.sleepalarm.alarm.Notifications
 import io.github.timofiedler.sleepalarm.alarm.RingService
 import io.github.timofiedler.sleepalarm.alarm.Store
 import io.github.timofiedler.sleepalarm.alarm.SystemReceiver
+import io.github.timofiedler.sleepalarm.alarm.Tone
 import io.github.timofiedler.sleepalarm.alarm.Vibration
+import io.github.timofiedler.sleepalarm.core.AlarmTone
 import io.github.timofiedler.sleepalarm.core.Epoch
 import io.github.timofiedler.sleepalarm.core.NightLog
 import io.github.timofiedler.sleepalarm.core.NightPlan
@@ -86,6 +88,28 @@ class AlarmEngineTest {
         assertEquals(now - 80_000_000, store.latest(now)!!.plan.deadline)
         store.event(now + 9_000_000, "dismiss user")
         assertEquals("früh geweckt zählt", now + 9_000_000, store.latest(now)!!.plan.deadline)
+    }
+
+    @Test fun `Nickerchen und Ueberspringen lassen den Rest unberuehrt`() {
+        enableIn(600); val deadline = AlarmEngine.preview(app).deadline!!
+        AlarmEngine.startNap(app, 20)
+        assertTrue(Store(app).state.test!!.nap); assertEquals(deadline, AlarmEngine.preview(app).deadline)
+        assertTrue(alarms.any { it.triggerAtMs == Store(app).state.test!!.deadline && it.alarmClockInfo != null })
+        AlarmEngine.cancelTest(app)
+        AlarmEngine.skipNext(app, true)
+        assertTrue(AlarmEngine.preview(app).deadline!! > deadline); assertFalse(alarms.any { it.triggerAtMs == deadline })
+        AlarmEngine.skipNext(app, false); assertEquals(deadline, AlarmEngine.preview(app).deadline)
+    }
+
+    @Test fun `Schlummern folgt der Einstellung`() {
+        enableIn(20); AlarmEngine.updateConfig(app) { it.copy(snoozeMinutes = 10) }
+        AlarmEngine.smartRing(app, AlarmEngine.preview(app).deadline!!, false); AlarmEngine.snooze(app)
+        assertEquals(10 * 60_000L, Store(app).state.run { snoozeUntil - ringStartedAt })
+    }
+
+    @Test fun `jeder Weckton laesst sich laden`() {
+        for (t in AlarmTone.entries) app.resources.openRawResourceFd(Tone.resource(t)).use { assertTrue("$t", it.length > 2_000) }
+        assertEquals(AlarmTone.entries.size, AlarmTone.entries.map(Tone::resource).toSet().size)
     }
 
     @Test fun `unlesbare Nachtdatei schadet nicht`() {

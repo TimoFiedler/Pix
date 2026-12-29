@@ -7,6 +7,7 @@ import android.os.Process
 import io.github.timofiedler.sleepalarm.alarm.AlarmEngine
 import io.github.timofiedler.sleepalarm.alarm.AlarmReceiver
 import io.github.timofiedler.sleepalarm.alarm.Vibration
+import io.github.timofiedler.sleepalarm.core.AlarmTone
 import io.github.timofiedler.sleepalarm.core.VibrationStyle
 import java.time.LocalDateTime
 
@@ -32,6 +33,11 @@ class E2eReceiver : BroadcastReceiver() {
             }
             "good-night" -> AlarmReceiver().onReceive(context, Intent(AlarmReceiver.ACTION_GOOD_NIGHT))
             "bedtime-off" -> AlarmEngine.updateConfig(context) { it.copy(bedtimeReminder = false) }
+            "nap" -> AlarmEngine.startNap(context, intent.getIntExtra("min", 1))
+            "skip" -> AlarmEngine.skipNext(context, intent.getIntExtra("on", 1) == 1)
+            "tone" -> AlarmEngine.updateConfig(context) {
+                it.copy(tone = AlarmTone.valueOf(intent.getStringExtra("name")!!), toneDelay = intent.getIntExtra("delay", 20), volume = intent.getIntExtra("volume", 70))
+            }
             "buzz" -> Vibration.preview(context, VibrationStyle.STRONG)
             // Nur den Messdienst beenden, wie es das System täte; der Plan bleibt bestehen
             "stop-tracking" -> context.stopService(Intent(context, io.github.timofiedler.sleepalarm.night.TrackingService::class.java))

@@ -171,10 +171,45 @@ class PlannerTest {
         assertFalse(Planner.nightPossible(Schedule(), 0))
     }
 
+    @Test fun `eigene Weckzeit je Wochentag`() {
+        val c = cfg.withDayTime(DayOfWeek.SATURDAY, 9 * 60).withDayTime(DayOfWeek.MONDAY, 5 * 60 + 15)
+        assertEquals("Freitag normal", t("2026-03-13T06:30"), Planner.nextDeadline(c, t("2026-03-12T20:00"), berlin))
+        assertEquals(t("2026-03-14T09:00"), Planner.nextDeadline(c, t("2026-03-13T20:00"), berlin))
+        assertEquals("Samstag 7 Uhr: noch heute um 9", t("2026-03-14T09:00"), Planner.nextDeadline(c, t("2026-03-14T07:00"), berlin))
+        assertEquals(t("2026-03-16T05:15"), Planner.nextDeadline(c, t("2026-03-15T20:00"), berlin))
+        // Zeit ändern trifft den Tag mit eigener Zeit, sonst die allgemeine
+        assertEquals(10 * 60, c.withTime(DayOfWeek.SATURDAY, 10, 0).minuteOn(DayOfWeek.SATURDAY)); assertEquals(6, c.withTime(DayOfWeek.SATURDAY, 10, 0).hour)
+        assertEquals(7, c.withTime(DayOfWeek.FRIDAY, 7, 0).hour); assertEquals(9 * 60, c.withTime(DayOfWeek.FRIDAY, 7, 0).minuteOn(DayOfWeek.SATURDAY))
+        assertEquals(cfg, c.withDayTime(DayOfWeek.SATURDAY, null).withDayTime(DayOfWeek.MONDAY, null))
+        assertEquals("einmalig gilt die allgemeine Zeit", 6 * 60 + 30, c.copy(days = 0).minuteOn(DayOfWeek.SATURDAY))
+        assertFalse(cfg.sameTiming(c))
+    }
+
+    @Test fun `naechsten Wecker ueberspringen`() {
+        val c = cfg.copy(skipUntil = t("2026-03-10T06:30"))
+        val s = plan(c, AlarmState(), "2026-03-09T22:00")
+        assertEquals(t("2026-03-11T06:30"), s.deadline)
+        assertNull("wird auch nicht als verpasst nachgeholt", plan(c, AlarmState(), "2026-03-10T06:40").ringNow)
+        assertEquals("nur an einem Tag in der Woche: eine Woche weiter", t("2026-03-16T06:30"),
+            plan(cfg.copy(days = 1, skipUntil = t("2026-03-09T06:30")), AlarmState(), "2026-03-08T22:00").deadline)
+    }
+
+    @Test fun `Nickerchen klingelt neben dem echten Wecker und laesst die Messung laufen`() {
+        val now = t("2026-03-10T05:00")
+        val st = AlarmState(test = TestPlan(now, now + 1_200_000, now + 1_200_000, nap = true))
+        val s = Planner.plan(cfg, st, now, berlin)
+        assertEquals(now + 1_200_000, s.testDeadline); assertEquals(t("2026-03-10T06:30"), s.deadline)
+        assertFalse("misst die echte Nacht", s.track!!.isTest)
+        assertEquals(RingReason.NAP, Planner.plan(cfg, st, now + 1_200_000, berlin).ringNow)
+        assertEquals("klappt auch ohne Wecker", RingReason.NAP, Planner.plan(cfg.copy(enabled = false), st, now + 1_200_000, berlin).ringNow)
+    }
+
     @Test fun `Einstellung von v0_1_0 bleibt lesbar`() {
         val old = AlarmConfig.decode("enabled=true;hour=7;minute=5;days=31;window=20;sensitivity=LOW;sound=false;heartRate=true;updatedAt=7")
         assertEquals(AlarmConfig(true, 7, 5, 31, 20, Sensitivity.LOW, false, true, updatedAt = 7), old)
         assertEquals(480, AlarmConfig.decode("goal=9999").goalMinutes)
+        assertEquals(mapOf(1 to 60), AlarmConfig.decode("dayTimes=1:60|9:5|2:|x:3|3:1440|").dayTimes)
+        assertEquals(AlarmTone.CLASSIC, AlarmConfig.decode("tone=NEU;volume=500;snooze=0").tone)
     }
 
     @Test fun `Schnelltest laesst den echten Wecker unberuehrt`() {
@@ -191,7 +226,7 @@ class PlannerTest {
     }
 
     @Test fun `Einstellung uebersteht Speichern und Muell`() {
-        val c = AlarmConfig(true, 23, 59, 5, 45, Sensitivity.HIGH, false, true, VibrationStyle.HEARTBEAT, 435, true, 99)
+        val c = AlarmConfig(true, 23, 59, 5, 45, Sensitivity.HIGH, false, true, VibrationStyle.HEARTBEAT, 435, true, AlarmTone.BIRDS, 60, 90, 10, mapOf(5 to 540, 0 to 0), 77, 99)
         assertEquals(c, AlarmConfig.decode(c.encode()))
         assertEquals(AlarmConfig(), AlarmConfig.decode(null))
         assertEquals(AlarmConfig(), AlarmConfig.decode("hour=99;minute=x;days=-1;foo;=;neu=1"))

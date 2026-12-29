@@ -14,13 +14,13 @@ import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
 import androidx.core.app.ServiceCompat
-import io.github.timofiedler.sleepalarm.R
+import io.github.timofiedler.sleepalarm.core.AlarmConfig
 import io.github.timofiedler.sleepalarm.core.Phase
 import io.github.timofiedler.sleepalarm.core.Planner
 import io.github.timofiedler.sleepalarm.core.RingReason
 import io.github.timofiedler.sleepalarm.log
 
-/** Klingelt: Vibration sofort und zunehmend, Ton nach [SOUND_DELAY]. Läuft unabhängig von der Anzeige. */
+/** Klingelt: Vibration sofort und zunehmend, der Ton setzt nach der eingestellten Zeit ein. Läuft unabhängig von der Anzeige. */
 class RingService : Service() {
     private val handler = Handler(Looper.getMainLooper())
     private var startedAt = 0L
@@ -63,6 +63,7 @@ class RingService : Service() {
         log("RING_START reason=$reason")
         wakeLock = getSystemService(PowerManager::class.java)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "sleepalarm:ring").apply { acquire(RING_TIMEOUT + 60_000) }
+        Tone.stopPreview()
         wakeScreen()
         tick()
         try {
@@ -85,37 +86,33 @@ class RingService : Service() {
     /** Alle [TICK] erneut vibrieren: Fremde Vibrationen oder das System können unsere sonst dauerhaft beenden. */
     private fun tick() {
         if (!ringing) return
+        val config = Store(this).config
         val elapsed = SystemClock.elapsedRealtime() - startedAt
         if (elapsed >= RING_TIMEOUT) { AlarmEngine.ringTimeout(this); return }
         // Früh geweckt wird sanft gesteigert, zur Weckzeit geht es gleich kräftig los.
         val ramp = elapsed / FULL_AFTER_MS
-        Vibration.ring(this, Store(this).config.vibration, if (gentle) ramp else .5f + ramp)
-        if (elapsed >= SOUND_DELAY - 50 && Store(this).config.sound) sound(elapsed)
+        Vibration.ring(this, config.vibration, if (gentle) ramp else .5f + ramp)
+        if (elapsed >= config.toneDelay * 1000L - 50 && config.sound) sound(elapsed - config.toneDelay * 1000L, config)
         handler.postDelayed(::tick, TICK)
     }
 
-    private fun sound(elapsed: Long) {
-        val volume = ((elapsed - SOUND_DELAY) / 60_000f).coerceIn(0.25f, 1f)
+    /** [since] = Zeit seit dem Toneinsatz; der Ton steigert sich in einer Minute zur eingestellten Lautstärke. */
+    private fun sound(since: Long, config: AlarmConfig) {
+        val volume = (since / 60_000f).coerceIn(0.35f, 1f)
         try {
             player?.let { it.setVolume(volume, volume); return }
-            // Stummgeschaltete Weckerlautstärke für die Dauer des Klingelns anheben.
+            // Weckerlautstärke für die Dauer des Klingelns auf den eingestellten Wert bringen.
             val max = audio.getStreamMaxVolume(AudioManager.STREAM_ALARM)
             val current = audio.getStreamVolume(AudioManager.STREAM_ALARM)
-            if (current < max * 7 / 10) {
+            val wanted = (max * config.volume + 99) / 100
+            if (current != wanted) {
                 try {
-                    audio.setStreamVolume(AudioManager.STREAM_ALARM, max * 7 / 10, 0)
+                    audio.setStreamVolume(AudioManager.STREAM_ALARM, wanted, 0)
                     restoreVolume = current
                 } catch (e: SecurityException) { log("VOLUME_FAILED", e) }
             }
-            player = MediaPlayer().apply {
-                setAudioAttributes(Vibration.ALARM_AUDIO)
-                resources.openRawResourceFd(R.raw.alarm).use { setDataSource(it) }
-                isLooping = true
-                setVolume(volume, volume)
-                prepare()
-                start()
-            }
-            log("RING_SOUND")
+            player = Tone.player(this, config.tone, volume)
+            log("RING_SOUND tone=${config.tone} volume=$wanted/$max")
         } catch (e: Exception) {
             log("SOUND_FAILED", e)
             player?.release(); player = null
@@ -139,7 +136,6 @@ class RingService : Service() {
         const val ACTION_SNOOZE = "snooze"
         private const val EXTRA_REASON = "reason"
         private const val TICK = 5_000L
-        private const val SOUND_DELAY = 20_000L
         private const val FULL_AFTER_MS = 40_000f
         private const val RING_TIMEOUT = 10 * Planner.MINUTE
 

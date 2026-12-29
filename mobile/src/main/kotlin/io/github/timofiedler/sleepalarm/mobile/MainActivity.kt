@@ -4,10 +4,13 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
 import android.os.Bundle
+import android.provider.AlarmClock
+import android.util.Log
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -17,6 +20,10 @@ import androidx.health.connect.client.PermissionController
 import androidx.lifecycle.lifecycleScope
 import io.github.timofiedler.sleepalarm.core.NightLog
 import java.io.File
+import java.io.IOException
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
@@ -59,11 +66,15 @@ class MainActivity : ComponentActivity() {
             if (health == HealthState.ALLOWED) h.sync(repo)
         }
     }
-    override fun onPause() { Repo.removeListener(reload); super.onPause() }
+    override fun onPause() { Repo.removeListener(reload); tones.stop(); super.onPause() }
 
     private val actions = PhoneActions(
         change = { f -> repo.change(f) { toast(it) } },
-        buzz = { repo.buzz(::toast) },
+        buzz = { repo.buzz(it, ::toast) },
+        playTone = { tones.play(it) },
+        reserve = ::reserve,
+        backup = { saveBackup.launch("pix-sicherung-${LocalDate.now()}.zip") },
+        restore = { openBackup.launch(arrayOf("application/zip", "application/octet-stream", "application/x-zip-compressed")) },
         share = ::share,
         copyCommand = {
             getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("ADB", ADB_COMMAND))
@@ -81,10 +92,42 @@ class MainActivity : ComponentActivity() {
     private fun load(): UiState {
         val nights = repo.nights().filter { !it.plan.isTest }
         val phases = nights.mapNotNull { n -> repo.phases(n.plan.deadline)?.let { n.plan.deadline to it } }.toMap()
-        return UiState(repo.shown, repo.watchConfig != null, repo.pending, repo.watchDeadline, nights, health, phases)
+        return UiState(repo.shown, repo.watchConfig != null, repo.pending, repo.watchDeadline, nights, health, phases, repo.watchProblems)
     }
 
     private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_LONG).show()
+
+    private val tones by lazy { TonePlayer(this) }
+
+    /** Reserve in der Uhr-App des Handys, fünf Minuten nach der Weckzeit. Dort bestätigt man selbst. */
+    private fun reserve(deadline: Long) {
+        val t = Instant.ofEpochMilli(deadline + 5 * 60_000).atZone(ZoneId.systemDefault())
+        try {
+            startActivity(Intent(AlarmClock.ACTION_SET_ALARM).putExtra(AlarmClock.EXTRA_HOUR, t.hour).putExtra(AlarmClock.EXTRA_MINUTES, t.minute)
+                .putExtra(AlarmClock.EXTRA_MESSAGE, "Reserve für Pix"))
+        } catch (e: RuntimeException) { toast("Keine Wecker-App gefunden") }
+    }
+
+    private val saveBackup = registerForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+        if (uri != null) background("Sichern fehlgeschlagen") {
+            val n = (contentResolver.openOutputStream(uri) ?: throw IOException("nicht beschreibbar")).use { Backup(repo).write(it) }
+            "$n Nächte gesichert"
+        }
+    }
+
+    private val openBackup = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) background("Wiederherstellen fehlgeschlagen") {
+            val r = (contentResolver.openInputStream(uri) ?: throw IOException("nicht lesbar")).use { Backup(repo).read(it) }
+            // Den Wecker nicht heimlich verstellen: Vorlieben ja, Weckzeit und Ein/Aus bleiben, wie sie sind.
+            r.config?.let { c -> runOnUiThread { repo.change({ it.withPreferencesOf(c) }) { m -> toast(m) } } }
+            "${r.nights} Nächte wiederhergestellt"
+        }
+    }
+
+    private fun background(failure: String, work: () -> String) = Repo.IO.execute {
+        val message = try { work() } catch (e: Exception) { Log.w(Repo.TAG, failure, e); "$failure: ${e.message}" }
+        runOnUiThread { toast(message); reload() }
+    }
 
     private fun share(night: NightLog) {
         val out = File(cacheDir, "export/nacht-${night.plan.deadline}.csv").apply { parentFile!!.mkdirs() }

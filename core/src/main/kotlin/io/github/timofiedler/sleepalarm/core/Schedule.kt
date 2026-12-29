@@ -6,10 +6,13 @@ import java.time.ZonedDateTime
 
 enum class Phase { IDLE, RINGING, SNOOZED }
 
-enum class RingReason { DEADLINE, MISSED, SMART, SNOOZE, RESUMED, TEST }
+enum class RingReason { DEADLINE, MISSED, SMART, SNOOZE, RESUMED, TEST, NAP }
 
-/** Schnelltest: eine komplette Nacht im Zeitraffer, unabhängig vom echten Wecker. */
-data class TestPlan(val startedAt: Long, val windowStart: Long, val deadline: Long)
+/**
+ * Zusätzliches Klingeln neben dem echten Wecker: der Schnelltest (eine Nacht im Zeitraffer)
+ * oder mit [nap] ein Nickerchen, das ohne Messung zur festen Zeit weckt.
+ */
+data class TestPlan(val startedAt: Long, val windowStart: Long, val deadline: Long, val nap: Boolean = false)
 
 /** Alles, was einen Neustart überleben muss. */
 data class AlarmState(
@@ -75,11 +78,12 @@ object Planner {
     fun nextDeadline(config: AlarmConfig, after: Long, zone: ZoneId): Long? {
         if (!config.enabled) return null
         val from = Instant.ofEpochMilli(after).atZone(zone).toLocalDate()
-        for (i in 0L..8L) {
+        for (i in 0L..15L) {
             val day = from.plusDays(i)
             if (!config.ringsOn(day.dayOfWeek)) continue
+            val m = config.minuteOn(day.dayOfWeek)
             // Nicht existierende Zeiten (Sommerzeit) verschiebt ZonedDateTime um die Lücke nach vorn.
-            val t = ZonedDateTime.of(day.atTime(config.hour, config.minute), zone).toInstant().toEpochMilli()
+            val t = ZonedDateTime.of(day.atTime(m / 60, m % 60), zone).toInstant().toEpochMilli()
             if (t > after) return t
         }
         return null
@@ -97,7 +101,7 @@ object Planner {
     }
 
     private fun planWithoutWatchdog(config: AlarmConfig, state: AlarmState, now: Long, zone: ZoneId): Schedule {
-        val regular = nextDeadline(config, maxOf(state.handledUntil, now - GRACE), zone)
+        val regular = nextDeadline(config, maxOf(state.handledUntil, now - GRACE, config.skipUntil), zone)
         val test = state.test?.takeIf { it.deadline > now - GRACE }
         var s = Schedule(
             deadline = regular?.takeIf { it > now },
@@ -124,9 +128,9 @@ object Planner {
             Phase.IDLE -> Unit
         }
         if (regular != null && regular <= now) return ring(due(regular), regular, false)
-        if (test != null && test.deadline <= now) return ring(RingReason.TEST, test.deadline, true)
+        if (test != null && test.deadline <= now) return ring(if (test.nap) RingReason.NAP else RingReason.TEST, test.deadline, true)
 
-        if (test != null) {
+        if (test != null && !test.nap) {
             return s.copy(track = NightPlan(test.startedAt, test.windowStart, test.deadline, true))
         }
         if (regular != null) {

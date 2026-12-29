@@ -33,4 +33,8 @@
 | Früh wecken (v0.2.1) | Schwelle sinkt im Fenster, eine Bewegung reicht früher | Nach der ersten echten Nacht: Die alte Regel war für ruhige Schläfer zu streng. |
 | Puls (v0.3.0) | Weckt nach drei erhöhten Messungen auch allein, im Fenster durchgehend gemessen | Wunsch nach der ersten Nacht; hilft bei ruhigem Schlaf. |
 | Schlafphasen | Aus Health Connect gelesen, nicht selbst berechnet | Google Health nutzt trainierte Modelle; Pix lernt daraus nur die Empfindlichkeit. |
+| Wecktöne | Selbst erzeugt, in der App enthalten | Keine Lizenzfragen, auch vor der ersten Entsperrung abspielbar. |
+| Mehrere Weckzeiten | Eine Zeit je Wochentag statt vieler einzelner Wecker | Deckt den Alltag ab und lässt den Weckerkern einfach und zuverlässig. |
+| Reserve | Übergabe an die Uhr-App des Handys statt eigenem Handy-Wecker | Zwei unabhängige Programme sind die bessere Absicherung. |
+| Wiederherstellen | Vorlieben ja, Weckzeit und Ein/Aus nein | Eine alte Sicherung darf nie heimlich den Wecker verstellen. |
 | Lizenz | keine gewählt | Deine Entscheidung; ohne Lizenz gilt „alle Rechte vorbehalten". |

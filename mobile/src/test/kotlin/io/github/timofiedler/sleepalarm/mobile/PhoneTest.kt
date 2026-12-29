@@ -6,12 +6,18 @@ import android.view.View
 import android.widget.FrameLayout
 import android.widget.TextView
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.swipeUp
 import io.github.timofiedler.sleepalarm.core.*
 import org.junit.Assert.*
@@ -55,8 +61,12 @@ class PhoneTest {
     private val week = listOf(sample(0), sample(1, 6.4), sample(2, 8.2), sample(4, 7.0), sample(5, 5.5))
     private val ui = UiState(AlarmConfig(enabled = true, days = AlarmConfig.WORKDAYS), true, false, System.currentTimeMillis() + 7 * 3_600_000, week)
     private var changed: AlarmConfig? = null
-    private var buzzed = 0
-    private val actions = PhoneActions({ changed = it(ui.config) }, { buzzed++ }, {}, {}, version = "0.3.0")
+    private val calls = mutableListOf<String>()
+    private val actions = PhoneActions({ changed = it(ui.config) }, { calls += "buzz $it" }, {}, {}, playTone = { calls += "tone $it" },
+        reserve = { calls += "reserve" }, backup = { calls += "backup" }, restore = { calls += "restore" }, version = "0.4.0")
+
+    /** Nächste Weckzeit so, wie die Startseite sie selbst berechnet. */
+    private fun next(c: AlarmConfig) = Planner.nextDeadline(c, System.currentTimeMillis(), ZoneId.systemDefault())!!
 
     private fun show(state: UiState = ui, dark: Boolean = false) = rule.setContent {
         view = LocalView.current; PixTheme(dark, dynamic = false) { PhoneApp(state, actions) }
@@ -83,8 +93,72 @@ class PhoneTest {
 
     @Test fun `Uhr vibrieren lassen`() {
         show(); rule.onNodeWithText("Uhr").performClick(); save("watch")
-        rule.onNodeWithText("Uhr vibrieren lassen").performClick(); assertEquals(1, buzzed)
-        rule.onNodeWithText("Herzschlag").performClick(); assertEquals(VibrationStyle.HEARTBEAT, changed!!.vibration)
+        rule.onNodeWithText("Uhr vibrieren lassen").performClick(); assertEquals(listOf("buzz "), calls)
+    }
+
+    /** Bringt das Element in die Bildschirmmitte, also über die Navigationsleiste, und tippt es an. */
+    private fun tapVisible(node: SemanticsNodeInteraction) {
+        node.performScrollTo()
+        val off = node.fetchSemanticsNode().boundsInRoot.center.y - view.height * .5f
+        if (off > 0) rule.onRoot().performTouchInput { swipe(center, center.copy(y = (center.y - off).coerceAtLeast(20f)), 1_500) }
+        rule.waitForIdle(); node.performClick()
+    }
+
+    @Test fun `Muster und Toene waehlen spielt sie vor`() {
+        show(ui.copy(problems = listOf("OVERLAY"), health = HealthState.ALLOWED)); rule.onNodeWithText("Uhr").performClick(); save("setup")
+        val list = rule.onNode(hasScrollToNodeAction())
+        rule.onNodeWithText("ADB-Befehl kopieren").assertExists()
+        list.performScrollToNode(hasText("Vibration")); rule.onNodeWithText("Vibration").performClick()
+        list.performScrollToNode(hasText("Setzt ein")); list.performScrollToNode(hasText("Vibration")); save("vibration")
+        tapVisible(rule.onNodeWithText("Treppe")); assertEquals(VibrationStyle.CLIMB, changed!!.vibration); assertEquals("buzz v:CLIMB", calls.last())
+        list.performScrollToNode(hasText("Weckton")); rule.onNodeWithText("Weckton").performClick(); save("tones")
+        tapVisible(rule.onNodeWithText("Kalimba")); assertEquals(AlarmTone.KALIMBA, changed!!.tone); assertEquals("tone KALIMBA", calls.last())
+        tapVisible(rule.onNodeWithContentDescription("Vögel auf der Uhr anhören")); assertEquals("buzz t:BIRDS", calls.last())
+        list.performScrollToNode(hasText("Schlummern")); tapVisible(rule.onNodeWithText("10 min")); assertEquals(10, changed!!.snoozeMinutes)
+        list.performScrollToNode(hasText("Kein Medizinprodukt", substring = true)); save("watch_end")
+        tapVisible(rule.onNodeWithText("Sichern")); tapVisible(rule.onNodeWithText("Wiederherstellen")); assertEquals(listOf("backup", "restore"), calls.takeLast(2))
+    }
+
+    @Test fun `eigene Zeiten, Ueberspringen und Reserve`() {
+        val c = ui.config.copy(dayTimes = mapOf(4 to 8 * 60))
+        show(ui.copy(config = c)); rule.onNodeWithText("Eigene Zeiten je Tag").performClick(); save("day_times")
+        rule.onNodeWithText("Freitag").assertExists(); rule.onNodeWithText("Zurücksetzen").performClick(); assertTrue(changed!!.dayTimes.isEmpty())
+        rule.onNodeWithText("Diesen Wecker überspringen", substring = true).performClick(); assertEquals(next(c), changed!!.skipUntil)
+        rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Reservewecker stellen")); rule.onNodeWithText("Reservewecker stellen").performClick()
+        assertEquals("reserve", calls.last())
+    }
+
+    @Test fun `uebersprungener Wecker laesst sich zurueckholen`() {
+        val skipped = next(ui.config)
+        show(ui.copy(config = ui.config.copy(skipUntil = skipped))); save("skipped")
+        rule.onNodeWithText(format(skipped, "HH:mm") + " fällt aus. Doch wecken", substring = true).performClick(); assertEquals(0L, changed!!.skipUntil)
+    }
+
+    @Test fun `Sicherung und Wiederherstellung`() {
+        val repo = Repo(app); val n = sample(1)
+        val text = (listOf(NightLog.header(n.plan)) + n.epochs.map(NightLog::epoch) + n.events.map { NightLog.event(it.first, it.second) }).joinToString("\n")
+        repo.onNight(n.plan.deadline, text); repo.savePhases(n.plan.deadline, samplePhases(n)); repo.onStatus(AlarmConfig(tone = AlarmTone.WAVES).encode(), 0)
+        val zip = java.io.ByteArrayOutputStream().also { assertEquals(1, Backup(repo).write(it)) }.toByteArray()
+        app.filesDir.resolve("nights").deleteRecursively(); app.filesDir.resolve("phases").deleteRecursively(); assertTrue(repo.nights().isEmpty())
+        val result = Backup(repo).read(zip.inputStream())
+        assertEquals(1, result.nights); assertEquals(AlarmTone.WAVES, result.config!!.tone); assertEquals(text, repo.file(n.plan.deadline).readText()); assertNotNull(repo.phases(n.plan.deadline))
+    }
+
+    @Test fun `fremde oder boesartige Sicherung richtet nichts an`() {
+        val repo = Repo(app)
+        fun zip(vararg e: Pair<String, String>) = java.io.ByteArrayOutputStream().also { o -> java.util.zip.ZipOutputStream(o).use { z -> e.forEach { (n, t) -> z.putNextEntry(java.util.zip.ZipEntry(n)); z.write(t.toByteArray()); z.closeEntry() } } }.toByteArray().inputStream()
+        for (bad in listOf(zip("a.txt" to "x"), zip("../../nights/5.csv" to "N,1,2,5,false\nE,3,4"), zip("nights/6.csv" to "N,1,2,5,false\nE,3,4"), "kein zip".byteInputStream()))
+            assertThrows(java.io.IOException::class.java) { Backup(repo).read(bad) }
+        assertTrue(repo.nights().isEmpty())
+        // Wiederherstellen stellt den Wecker nicht um
+        val mine = AlarmConfig(enabled = true, hour = 5, dayTimes = mapOf(1 to 2))
+        val merged = mine.withPreferencesOf(AlarmConfig(enabled = false, hour = 9, tone = AlarmTone.BELLS, skipUntil = 9))
+        assertEquals(mine.copy(tone = AlarmTone.BELLS), merged)
+    }
+
+    @Test fun `jeder Erkenntnis-Satz ist lesbar`() {
+        for (i in listOf(Insight.Goal(0, 3), Insight.Goal(2, 3), Insight.MoodSleep(-20), Insight.Weekend(75), Insight.Trend(-4), Insight.Snoozing(15))) assertTrue(insightText(i).endsWith("."))
+        assertTrue(insightText(Insight.Snoozing(15)).contains("1,5"))
     }
 
     @Test fun `Schlafuebersicht und Nacht`() {

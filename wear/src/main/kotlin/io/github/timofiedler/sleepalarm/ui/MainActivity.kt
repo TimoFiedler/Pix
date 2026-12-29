@@ -1,10 +1,9 @@
 package io.github.timofiedler.sleepalarm.ui
 
 import android.Manifest
-import android.app.NotificationManager
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
@@ -18,9 +17,13 @@ import androidx.compose.runtime.setValue
 import io.github.timofiedler.sleepalarm.BuildConfig
 import io.github.timofiedler.sleepalarm.alarm.AlarmEngine
 import io.github.timofiedler.sleepalarm.alarm.Notifications
+import io.github.timofiedler.sleepalarm.alarm.Problem
+import io.github.timofiedler.sleepalarm.alarm.Setup
 import io.github.timofiedler.sleepalarm.alarm.Store
+import io.github.timofiedler.sleepalarm.alarm.Tone
 import io.github.timofiedler.sleepalarm.alarm.Vibration
 import io.github.timofiedler.sleepalarm.core.AlarmConfig
+import io.github.timofiedler.sleepalarm.core.AlarmTone
 import io.github.timofiedler.sleepalarm.core.NightStats
 import io.github.timofiedler.sleepalarm.core.Phase
 import io.github.timofiedler.sleepalarm.core.VibrationStyle
@@ -59,6 +62,9 @@ class MainActivity : ComponentActivity() {
             startNight = { AlarmEngine.startNight(this); askNotifications() },
             stopNight = { AlarmEngine.stopNight(this) },
             previewVibration = { Vibration.preview(this, it) },
+            previewTone = { Tone.preview(this, it) },
+            startNap = { AlarmEngine.startNap(this, it); askNotifications() },
+            skip = { AlarmEngine.skipNext(this, it) },
             fix = ::fix,
             version = BuildConfig.VERSION_NAME,
         )
@@ -85,24 +91,16 @@ class MainActivity : ComponentActivity() {
         if (Store(this).state.phase == Phase.RINGING) startActivity(Notifications.ringActivityIntent(this))
     }
 
-    override fun onPause() { AlarmEngine.removeListener(refresh); super.onPause() }
+    override fun onPause() { AlarmEngine.removeListener(refresh); Tone.stopPreview(); super.onPause() }
 
     private fun load() {
         val store = Store(this)
         val night = NightStore(this).latest()
-        ui = UiState(store.config, store.state, AlarmEngine.preview(this), problems(), night?.let(NightStats::of), night?.let { WindowCheck.of(it, store.config.sensitivity) })
+        ui = UiState(store.config, store.state, AlarmEngine.preview(this), Setup.problems(this), night?.let(NightStats::of), night?.let { WindowCheck.of(it, store.config.sensitivity) }, battery())
     }
 
-    private fun problems(): List<Problem> = buildList {
-        val nm = getSystemService(NotificationManager::class.java)
-        if (!nm.areNotificationsEnabled()) add(Problem.NOTIFICATIONS)
-        if (Build.VERSION.SDK_INT >= 34 && !nm.canUseFullScreenIntent()) add(Problem.FULL_SCREEN)
-        if (!AlarmEngine.canScheduleExact(this@MainActivity)) add(Problem.EXACT)
-        if (!Settings.canDrawOverlays(this@MainActivity)) add(Problem.OVERLAY)
-        if (Store(this@MainActivity).config.heartRate) {
-            if (!has(Manifest.permission.BODY_SENSORS)) add(Problem.PULSE)
-            else if (Build.VERSION.SDK_INT >= 33 && !has(Manifest.permission.BODY_SENSORS_BACKGROUND)) add(Problem.PULSE_BACKGROUND)
-        }
+    private fun battery(): Int = getSystemService(BatteryManager::class.java).run {
+        if (isCharging) 100 else getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY).takeIf { it in 1..100 } ?: 100
     }
 
     private fun askNotifications() {
@@ -111,7 +109,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun has(p: String) = checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED
+    private fun has(p: String) = Setup.has(this, p)
 
     private fun fix(p: Problem) {
         val pkg = Uri.parse("package:$packageName")
@@ -137,15 +135,6 @@ class MainActivity : ComponentActivity() {
         try { startActivity(i); true } catch (e: RuntimeException) { log("SETTINGS_FAILED", e); false }
 }
 
-enum class Problem(val text: String, val hint: String = "Antippen zum Beheben") {
-    NOTIFICATIONS("Benachrichtigungen erlauben"),
-    FULL_SCREEN("Vollbild-Wecker erlauben"),
-    EXACT("Exakte Wecker erlauben"),
-    OVERLAY("Weckanzeige freigeben", "per ADB, siehe Anleitung"),
-    PULSE("Körpersensoren erlauben"),
-    PULSE_BACKGROUND("Puls immer erlauben"),
-}
-
 class UiActions(
     val change: ((AlarmConfig) -> AlarmConfig) -> Unit,
     val startTest: () -> Unit,
@@ -153,6 +142,9 @@ class UiActions(
     val startNight: () -> Unit,
     val stopNight: () -> Unit,
     val previewVibration: (VibrationStyle) -> Unit,
+    val previewTone: (AlarmTone) -> Unit,
+    val startNap: (Int) -> Unit,
+    val skip: (Boolean) -> Unit,
     val fix: (Problem) -> Unit,
     val version: String = "",
 )

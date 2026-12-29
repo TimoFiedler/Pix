@@ -59,6 +59,8 @@ private val DAY = DateTimeFormatter.ofPattern("EEEE", Locale.GERMAN)
 
 private fun at(ms: Long) = Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault())
 
+fun dayOf(ms: Long): java.time.DayOfWeek = at(ms).dayOfWeek
+
 fun formatTime(ms: Long): String = at(ms).format(HM)
 
 /** "heute", "morgen" oder der Wochentag. */

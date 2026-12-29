@@ -1,6 +1,6 @@
 # Fortschritt
 
-Stand: v0.3.0, Puls als Wecksignal und Schlafphasen aus Health Connect.
+Stand: v0.4.0, Muster, Töne und Alltagsfunktionen.
 
 ## Erledigt
 - [x] v0.1.0: Wecker, Messung per Bewegung und Puls, frühes Wecken, Handy-App; auf echten Geräten installiert
@@ -9,6 +9,7 @@ Stand: v0.3.0, Puls als Wecksignal und Schlafphasen aus Health Connect.
 
 - [x] v0.2.1: Erkennung entschärft, Messung überwacht sich selbst, „Warum nicht früher?", Emulator-Tests ohne Schnelltest-Abkürzung
 - [x] v0.3.0: Puls weckt auch allein, Schlafphasen aus Health Connect, Vorschlag zur Empfindlichkeit, Tests mit Android 17
+- [x] v0.4.0: 8 Muster, 8 Töne, Zeiten je Tag, Überspringen, Nickerchen, Reserve, Erkenntnisse, Sicherung, Einrichtungsliste, neues Uhr-Icon
 
 ## Blockiert, braucht Timo
 - [ ] Signierschlüssel sichern und zwei Secrets anlegen (siehe MORGENBERICHT.md)

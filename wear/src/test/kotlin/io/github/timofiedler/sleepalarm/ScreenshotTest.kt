@@ -14,6 +14,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
+import io.github.timofiedler.sleepalarm.alarm.Problem
 import io.github.timofiedler.sleepalarm.core.*
 import io.github.timofiedler.sleepalarm.ui.*
 import org.junit.Assert.*
@@ -55,7 +56,7 @@ class ScreenshotTest(private val size: Int) {
     private fun tap(text: String) { reveal(text); rule.onNodeWithText(text).performClick(); settle() }
 
     private fun reveal(text: String) {
-        repeat(20) {
+        repeat(40) {
             val nodes = rule.onAllNodes(hasText(text)).fetchSemanticsNodes()
             if (nodes.any { it.boundsInRoot.center.y < view.height * .8f && it.boundsInRoot.height > 0 }) return
             scroll()
@@ -80,7 +81,7 @@ class ScreenshotTest(private val size: Int) {
     private var changed: AlarmConfig? = null
     private val actions = UiActions(
         change = { changed = it(config) }, startTest = { calls += "test" }, cancelTest = { calls += "cancel" },
-        startNight = { calls += "night" }, stopNight = { calls += "stop" }, previewVibration = { calls += "buzz $it" }, fix = { calls += "fix $it" }, version = "0.2.0",
+        startNight = { calls += "night" }, stopNight = { calls += "stop" }, previewVibration = { calls += "buzz $it" }, previewTone = { calls += "tone $it" }, startNap = { calls += "nap $it" }, skip = { calls += "skip $it" }, fix = { calls += "fix $it" }, version = "0.4.0",
     )
 
     @Test fun `Start, Gute Nacht und Schalter`() {
@@ -110,6 +111,26 @@ class ScreenshotTest(private val size: Int) {
         tap("Tage"); save("days"); tap("Montag"); assertFalse(changed!!.ringsOn(java.time.DayOfWeek.MONDAY))
     }
 
+    @Test fun `Weckton waehlen spielt ihn vor`() {
+        show { MainApp(ui, actions) }; tap("Einstellungen"); tap("Weckton"); save("tone")
+        tap("Kalimba"); assertEquals(AlarmTone.KALIMBA, changed!!.tone); assertEquals(listOf("tone KALIMBA"), calls)
+    }
+
+    @Test fun `Nickerchen und Ueberspringen`() {
+        show { MainApp(ui, actions) }; reveal("Nickerchen"); save("nap_entry")
+        tap("Überspringen"); tap("Nickerchen"); save("nap"); tap("20 min"); assertEquals(listOf("skip true", "nap 20"), calls)
+    }
+
+    @Test fun `laufendes Nickerchen, uebersprungener Wecker und schwacher Akku`() {
+        val nap = AlarmState(test = TestPlan(now, now + 1_200_000, now + 1_200_000, nap = true))
+        show { MainApp(ui.copy(config = config.copy(skipUntil = now + 3_600_000), state = nap), actions) }; save("nap_running")
+        tap("Doch wecken"); assertEquals(listOf("skip false"), calls)
+    }
+
+    @Test fun `schwacher Akku warnt vor der Nacht`() {
+        show { MainApp(ui.copy(battery = 18), actions) }; rule.onNodeWithText("Akku 18 %, bitte erst laden").assertExists()
+    }
+
     @Test fun `Schnelltest starten`() {
         show { MainApp(ui, actions) }; tap("Einstellungen"); tap("Schnelltest"); assertEquals(listOf("test"), calls)
     }
@@ -118,7 +139,7 @@ class ScreenshotTest(private val size: Int) {
 
     @Test fun `Ausschalten braucht Halten`() {
         var off = 0; var snooze = 0
-        show { PixTheme { RingScreen({ snooze++ }, { off++ }) } }; save("ring")
+        show { PixTheme { RingScreen(10, { snooze++ }, { off++ }) } }; save("ring")
         val stop = rule.onNodeWithContentDescription("Wecker ausschalten")
         stop.performTouchInput { down(center) }; rule.mainClock.advanceTimeBy(300); stop.performTouchInput { up() }
         rule.mainClock.advanceTimeBy(2000)

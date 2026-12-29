@@ -26,7 +26,7 @@ class Store(context: Context) {
             snoozeUntil = prefs.getLong("snoozeUntil", 0),
             nightForDeadline = prefs.getLong("nightForDeadline", 0),
             test = prefs.getLong("testDeadline", 0).takeIf { it > 0 }
-                ?.let { TestPlan(prefs.getLong("testStart", 0), prefs.getLong("testWindow", 0), it) },
+                ?.let { TestPlan(prefs.getLong("testStart", 0), prefs.getLong("testWindow", 0), it, prefs.getBoolean("testIsNap", false)) },
         )
 
     // commit() statt apply(): Der Zustand muss auf dem Datenträger sein, bevor es weitergeht.
@@ -44,6 +44,7 @@ class Store(context: Context) {
             .putLong("testStart", s.test?.startedAt ?: 0)
             .putLong("testWindow", s.test?.windowStart ?: 0)
             .putLong("testDeadline", s.test?.deadline ?: 0)
+            .putBoolean("testIsNap", s.test?.nap ?: false)
             .commit()
     }
 }

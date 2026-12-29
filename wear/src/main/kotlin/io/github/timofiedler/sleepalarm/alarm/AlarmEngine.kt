@@ -27,8 +27,6 @@ import java.util.concurrent.CopyOnWriteArraySet
  * Uhrzeitänderung, Bedienung) landet in [evaluate]; die Entscheidung trifft [Planner].
  */
 object AlarmEngine {
-    const val SNOOZE_MS = 5 * Planner.MINUTE
-
     private enum class Slot { DEADLINE, TEST, SNOOZE, WATCHDOG, TRACK, BEDTIME }
 
     private val listeners = CopyOnWriteArraySet<() -> Unit>()
@@ -49,7 +47,7 @@ object AlarmEngine {
         log("EVALUATE cause=$cause phase=${store.state.phase} deadline=${s.deadline} test=${s.testDeadline} snooze=${s.snooze} watchdog=${s.watchdog} ring=${s.ringNow}")
         s.ringNow?.let { startRinging(context, store, it, s.ringDeadline, s.ringIsTest, now) }
         if (!TrackingService.sync(context, s.track) && cause != "alarm.TRACK") retrySoon(context, Slot.TRACK)
-        WearSync.publishStatus(context, store.config, s.deadline, store.state.phase.name)
+        WearSync.publishStatus(context, store.config, s.deadline, store.state.phase.name, Setup.problems(context))
         if (cause == "alarm.BEDTIME" && store.config.bedtimeReminder && s.track == null) Notifications.showBedtime(context, s.deadline)
         Glances.refresh(context, s)
         notifyListeners()
@@ -90,8 +88,9 @@ object AlarmEngine {
         val store = Store(context)
         val now = System.currentTimeMillis()
         if (store.state.phase == Phase.IDLE) return
-        store.save(store.config, Planner.snoozed(store.state, now, SNOOZE_MS))
-        log("SNOOZE cause=$cause until=${now + SNOOZE_MS}")
+        val duration = store.config.snoozeMinutes * Planner.MINUTE
+        store.save(store.config, Planner.snoozed(store.state, now, duration))
+        log("SNOOZE cause=$cause until=${now + duration}")
         NightStore(context).event(store.state.activeDeadline, "snooze $cause")
         RingService.stop(context)
         evaluate(context, "snooze")
@@ -140,6 +139,18 @@ object AlarmEngine {
         NightStore(context).event(deadline, "mood ${mood.name}")
         WearSync.publishNight(context, deadline)
         notifyListeners()
+    }
+
+    /** Nickerchen: klingelt nach [minutes], unabhängig vom eingestellten Wecker. */
+    fun startNap(context: Context, minutes: Int) {
+        val now = System.currentTimeMillis(); val end = now + minutes * Planner.MINUTE
+        updateState(context, "nap-start") { it.copy(test = TestPlan(now, end, end, nap = true)) }
+    }
+
+    /** Nächste Klingelzeit ausfallen lassen; [false] nimmt es zurück. */
+    fun skipNext(context: Context, skip: Boolean) {
+        val next = preview(context).deadline
+        updateConfig(context) { it.copy(skipUntil = if (skip && next != null) next else 0) }
     }
 
     fun cancelTest(context: Context) = updateState(context, "test-cancel") { it.copy(test = null) }

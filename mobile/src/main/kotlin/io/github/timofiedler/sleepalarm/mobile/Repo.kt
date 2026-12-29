@@ -26,6 +26,8 @@ class Repo(context: Context) {
 
     /** Was die Uhr zuletzt gemeldet hat; null = noch nie verbunden. */
     val watchConfig: AlarmConfig? get() = prefs.getString("watch", null)?.let(AlarmConfig::decode)
+    /** Fehlende Freigaben auf der Uhr; null, solange sie (ältere Version) nichts dazu meldet. */
+    val watchProblems: List<String>? get() = prefs.getString("problems", null)?.split(',')?.filter { it.isNotBlank() }
     val watchDeadline: Long get() = prefs.getLong("deadline", 0)
     val wanted: AlarmConfig?
         get() = prefs.getString("wanted", null)?.let(AlarmConfig::decode)
@@ -49,13 +51,13 @@ class Repo(context: Context) {
             .addOnFailureListener { Log.w(TAG, "senden", it); onError("Senden fehlgeschlagen: ${it.message}") }
     }
 
-    /** Uhr kurz vibrieren lassen; [done] meldet das Ergebnis in Worten. */
-    fun buzz(done: (String) -> Unit) {
+    /** Probe auf der Uhr, Format siehe [Sync.BUZZ]; [done] meldet das Ergebnis in Worten. */
+    fun buzz(what: String, done: (String) -> Unit) {
         Wearable.getNodeClient(app).connectedNodes.addOnSuccessListener { nodes ->
             if (nodes.isEmpty()) { done("Uhr nicht erreichbar"); return@addOnSuccessListener }
             nodes.forEach { n ->
-                Wearable.getMessageClient(app).sendMessage(n.id, Sync.BUZZ, null)
-                    .addOnSuccessListener { done("${n.displayName} vibriert") }
+                Wearable.getMessageClient(app).sendMessage(n.id, Sync.BUZZ, what.encodeToByteArray())
+                    .addOnSuccessListener { done(if (what.startsWith("t:")) "${n.displayName} spielt den Ton" else "${n.displayName} vibriert") }
                     .addOnFailureListener { done("Uhr hat nicht geantwortet") }
             }
         }.addOnFailureListener { done("Keine Verbindung zur Uhr") }
@@ -74,7 +76,7 @@ class Repo(context: Context) {
         val path = item.uri.path ?: return
         val map = DataMapItem.fromDataItem(item).dataMap
         when {
-            path == Sync.STATUS -> onStatus(map.getString(Sync.KEY_CONFIG) ?: return, map.getLong(Sync.KEY_DEADLINE))
+            path == Sync.STATUS -> onStatus(map.getString(Sync.KEY_CONFIG) ?: return, map.getLong(Sync.KEY_DEADLINE), map.getString(Sync.KEY_PROBLEMS))
             path.startsWith(Sync.NIGHT) -> {
                 val deadline = path.removePrefix(Sync.NIGHT).toLongOrNull() ?: return
                 val asset = map.getAsset(Sync.KEY_LOG) ?: return
@@ -85,8 +87,8 @@ class Repo(context: Context) {
         }
     }
 
-    fun onStatus(config: String, deadline: Long) {
-        prefs.edit().putString("watch", config).putLong("deadline", deadline).apply()
+    fun onStatus(config: String, deadline: Long, problems: String? = null) {
+        prefs.edit().putString("watch", config).putLong("deadline", deadline).putString("problems", problems).apply()
         changed()
         PixWidget.update(app)
     }

@@ -3,6 +3,9 @@
     <!-- Schlafphasen der Health-App lesen, nur nach Zustimmung in Health Connect -->
     <uses-permission android:name="android.permission.health.READ_SLEEP" />
 
+    <!-- Reservewecker in der Uhr-App vorbereiten; normale Berechtigung ohne Abfrage -->
+    <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
+
     <queries>
         <package android:name="com.google.android.apps.healthdata" />
     </queries>

@@ -2,9 +2,9 @@
 
 Wecker für Wear-OS-Uhren im Pixel-Stil. Er klingelt spätestens zur eingestellten Zeit und auf Wunsch etwas früher, sobald er leichten Schlaf erkennt. Die Handy-App zeigt deine Nächte und stellt den Wecker.
 
-![Pix auf der Uhr: Startseite, Weckbildschirm, Morgenansicht, Kachel](docs/bilder/uhr.png)
+![Pix auf der Uhr: Startseite, Weckbildschirm, Nickerchen, Wecktöne, Morgenansicht](docs/bilder/uhr.png)
 
-![Pix auf dem Handy: Wecker, Schlafübersicht, Nacht, Uhr](docs/bilder/handy.png)
+![Pix auf dem Handy: Wecker, Schlafübersicht, Vibrationsmuster, Schlafphasen](docs/bilder/handy.png)
 
 <sub>Bilder aus den Tests mit erfundenen Beispieldaten.</sub>
 
@@ -43,25 +43,27 @@ Prüfsummen vergleichen: `sha256sum -c SHA256SUMS.txt`
 | **Große Uhrzeit** | Späteste Weckzeit, antippen zum Stellen. Sie gilt immer. |
 | **Gute Nacht** | Startet die Messung sofort. Sonst beginnt sie von selbst 90 min vor dem Weckfenster. |
 | **Letzte Nacht** | Verlauf, ruhige Zeit, Bewegungen, Puls |
-| **Einstellungen** | Tage, früh wecken, Empfindlichkeit, Vibration (spielt beim Antippen eine Probe), Ton, Schlafziel, Schlafenszeit-Erinnerung, Puls, Schnelltest |
+| **Überspringen** | Lässt nur den nächsten Wecker ausfallen, „Doch wecken" nimmt es zurück |
+| **Nickerchen** | Weckt nach 10 bis 90 min, der echte Wecker bleibt gestellt |
+| **Einstellungen** | Tage, früh wecken, Empfindlichkeit, Vibrationsmuster und Weckton (spielen beim Antippen eine Probe), Toneinsatz, Lautstärke, Schlummern, Schlafziel, Schlafenszeit-Erinnerung, Puls, Schnelltest |
 | **Kachel und Komplikation** | Nächster Wecker und „Gute Nacht" neben dem Zifferblatt bzw. darauf. Lange aufs Zifferblatt oder die Kacheln drücken, dann „Pix" hinzufügen. |
 
 **Schnelltest:** eine Nacht in 3 Minuten. Nach 1 Minute weckt eine Bewegung, sonst klingelt es am Ende. Der echte Wecker bleibt gestellt.
 
-**Auf dem Handy:** *Wecker* stellt alles Wichtige und zeigt, ob die Uhr es bestätigt hat. *Schlaf* zeigt letzte Nacht, Woche und Durchschnitte. *Uhr* lässt die Uhr vibrieren und regelt das Klingeln. Dazu gibt es ein Widget für den Startbildschirm.
+**Auf dem Handy:** *Wecker* stellt Weckzeit, eigene Zeiten je Tag und den Reservewecker und zeigt, ob die Uhr es bestätigt hat. *Schlaf* zeigt letzte Nacht, Woche, Durchschnitte und was auffällt. *Uhr* zeigt, ob alles eingerichtet ist, regelt Vibration und Ton und sichert deine Daten. Dazu gibt es ein Widget für den Startbildschirm.
 
 **Schlafphasen:** Pix kann die Phasen deiner Health-App (z. B. Google Health) über Health Connect lesen, neben der eigenen Messung zeigen und daraus die passende Empfindlichkeit vorschlagen: *Schlaf* → „Verbinden". Fürs Wecken selbst zählen Bewegung und Puls, denn die Phasen entstehen erst am Morgen.
 
 „Ruhig" heißt: keine nennenswerte Bewegung. Eigene Schlafphasen berechnet Pix nicht.
 
-Beim Klingeln: **5 min** antippen zum Schlummern, **Halten** gedrückt halten zum Ausschalten, bis sich der Ring schließt. Danach fragt Pix, wie du dich fühlst; das hilft später beim Abstimmen. Reagiert niemand, klingelt es 10 Minuten, pausiert 5 und beginnt neu, bis eine Stunde nach der Weckzeit.
+Beim Klingeln: den linken Knopf antippen zum Schlummern, **Halten** gedrückt halten zum Ausschalten, bis sich der Ring schließt. Danach fragt Pix, wie du dich fühlst; das hilft später beim Abstimmen. Reagiert niemand, klingelt es 10 Minuten, pausiert für die Schlummerzeit und beginnt neu, bis eine Stunde nach der Weckzeit.
 
 ## Wann er nicht klingelt
 - Uhr leer oder ausgeschaltet. Geht sie binnen einer Stunde nach der Weckzeit wieder an, holt sie das Klingeln nach.
 - Nach „Beenden erzwingen" in den App-Einstellungen, bis die App wieder geöffnet wird. Das gibt Android so vor.
 
 ## Technik
-`core` enthält Planung und Erkennung ohne Android (Unit-Tests), `wear` die Uhr-App, `mobile` die Handy-App, `shared` Schrift, Symbole und Formen für beide.
+`core` enthält Planung und Erkennung ohne Android (Unit-Tests), `wear` die Uhr-App, `mobile` die Handy-App, `shared` Schrift, Symbole, Wecktöne und Formen für beide. Die Wecktöne sind selbst erzeugt.
 
 ```
 ./gradlew :core:test testDebugUnitTest lintRelease   # Tests und Lint

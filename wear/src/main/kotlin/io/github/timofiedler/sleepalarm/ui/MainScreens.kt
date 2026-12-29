@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -54,8 +55,10 @@ import androidx.wear.compose.navigation.SwipeDismissableNavHost
 import androidx.wear.compose.navigation.composable
 import androidx.wear.compose.navigation.rememberSwipeDismissableNavController
 import io.github.timofiedler.sleepalarm.R
+import io.github.timofiedler.sleepalarm.alarm.Problem
 import io.github.timofiedler.sleepalarm.core.AlarmConfig
 import io.github.timofiedler.sleepalarm.core.AlarmState
+import io.github.timofiedler.sleepalarm.core.AlarmTone
 import io.github.timofiedler.sleepalarm.core.NightStats
 import io.github.timofiedler.sleepalarm.core.Phase
 import io.github.timofiedler.sleepalarm.core.Planner
@@ -63,6 +66,7 @@ import io.github.timofiedler.sleepalarm.core.Rest
 import io.github.timofiedler.sleepalarm.core.Schedule
 import io.github.timofiedler.sleepalarm.core.VibrationStyle
 import io.github.timofiedler.sleepalarm.core.WindowCheck
+import io.github.timofiedler.sleepalarm.design.Labels
 import java.time.DayOfWeek
 import java.time.LocalTime
 import kotlinx.coroutines.delay
@@ -74,13 +78,16 @@ data class UiState(
     val problems: List<Problem> = emptyList(),
     val lastNight: NightStats? = null,
     val lastWindow: WindowCheck? = null,
+    /** Akkustand in Prozent; 100 am Ladegerät. */
+    val battery: Int = 100,
 )
 
 /** Eine Auswahlliste: Titel, Möglichkeiten, aktueller Index und Übernahme. */
 private class Choice(val title: String, val options: List<Pair<String, String?>>, val selected: Int, val pick: (Int) -> Unit)
 
 private val SENSITIVITY = listOf("Niedrig" to "nur bei deutlicher Bewegung", "Mittel" to "für die meisten passend", "Hoch" to "schon bei kleiner Bewegung")
-private val VIBRATION = listOf("Sanft" to "langsam anschwellend", "Kräftig" to "lang und deutlich", "Herzschlag" to "Doppelschlag")
+private val VOLUMES = listOf(30, 50, 70, 85, 100)
+private const val LOW_BATTERY = 30
 
 @Composable
 fun MainApp(ui: UiState, actions: UiActions) = PixTheme {
@@ -92,9 +99,12 @@ fun MainApp(ui: UiState, actions: UiActions) = PixTheme {
             composable("time") {
                 val h = LocalHapticFeedback.current
                 ScreenScaffold(timeText = {}) { // Platz für den Zeitwähler
-                    TimePicker(LocalTime.of(c.hour, c.minute), { t ->
+                    // Hat der nächste Wecktag eine eigene Zeit, wird diese gestellt
+                    val day = ui.schedule.deadline?.let(::dayOf)
+                    val m = day?.let(c::minuteOn) ?: (c.hour * 60 + c.minute)
+                    TimePicker(LocalTime.of(m / 60, m % 60), { t ->
                         h.performHapticFeedback(HapticFeedbackType.Confirm)
-                        actions.change { it.copy(hour = t.hour, minute = t.minute, enabled = true) }
+                        actions.change { it.withTime(day, t.hour, t.minute) }
                         nav.popBackStack()
                     }, timePickerType = androidx.wear.compose.material3.TimePickerType.HoursMinutes24H)
                 }
@@ -112,10 +122,38 @@ fun MainApp(ui: UiState, actions: UiActions) = PixTheme {
                 })
             }
             composable("vibration") {
-                ChoiceScreen(Choice("Vibration", VIBRATION, c.vibration.ordinal) { i ->
+                ChoiceScreen(Choice("Vibration", VibrationStyle.entries.map(Labels::of), c.vibration.ordinal) { i ->
                     val style = VibrationStyle.entries[i]
                     actions.change { it.copy(vibration = style) }
                     actions.previewVibration(style)
+                })
+            }
+            composable("tone") {
+                ChoiceScreen(Choice("Weckton", AlarmTone.entries.map(Labels::of), c.tone.ordinal) { i ->
+                    val tone = AlarmTone.entries[i]
+                    actions.change { it.copy(tone = tone, sound = true) }
+                    actions.previewTone(tone)
+                })
+            }
+            composable("toneDelay") {
+                ChoiceScreen(Choice("Ton beginnt", AlarmConfig.TONE_DELAYS.map { Labels.delay(it) to null }, AlarmConfig.TONE_DELAYS.indexOf(c.toneDelay)) { i ->
+                    actions.change { it.copy(toneDelay = AlarmConfig.TONE_DELAYS[i]) }
+                })
+            }
+            composable("volume") {
+                ChoiceScreen(Choice("Lautstärke", VOLUMES.map { "$it %" to null }, VOLUMES.indexOf(c.volume)) { i ->
+                    actions.change { it.copy(volume = VOLUMES[i]) }
+                })
+            }
+            composable("snooze") {
+                ChoiceScreen(Choice("Schlummern", AlarmConfig.SNOOZES.map { "$it min" to null }, AlarmConfig.SNOOZES.indexOf(c.snoozeMinutes)) { i ->
+                    actions.change { it.copy(snoozeMinutes = AlarmConfig.SNOOZES[i]) }
+                })
+            }
+            composable("nap") {
+                ChoiceScreen(Choice("Nickerchen", AlarmConfig.NAPS.map { formatDuration(it) to null }, -1) { i ->
+                    actions.startNap(AlarmConfig.NAPS[i])
+                    nav.popBackStack()
                 })
             }
             composable("goal") {
@@ -149,7 +187,7 @@ private fun TransformingLazyColumnItemScope.Entry(
     modifier = Modifier.fillMaxWidth().transformedHeight(this, spec),
     colors = ButtonDefaults.buttonColors(containerColor = container, contentColor = content, secondaryContentColor = content.copy(alpha = .8f), iconColor = accent),
     transformation = SurfaceTransformation(spec),
-    icon = { Icon(painterResource(icon), null, Modifier.size(ButtonDefaults.IconSize)) },
+    icon = { RoundIcon(icon, accent, container) },
     secondaryLabel = subtitle?.let { { Text(it, maxLines = 2) } },
     label = { Text(title, maxLines = 2) },
 )
@@ -163,11 +201,21 @@ private fun TransformingLazyColumnItemScope.Toggle(
         checked, { h.performHapticFeedback(if (it) HapticFeedbackType.ToggleOn else HapticFeedbackType.ToggleOff); onChange(it) },
         Modifier.fillMaxWidth().transformedHeight(this, spec),
         transformation = SurfaceTransformation(spec),
-        icon = icon?.let { { Icon(painterResource(it), null, Modifier.size(ButtonDefaults.IconSize)) } },
+        icon = icon?.let { { RoundIcon(it, MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.surfaceContainer) } },
         secondaryLabel = subtitle?.let { { Text(it, maxLines = 2) } },
         label = { Text(title, maxLines = 2) },
     )
 }
+
+/** Symbol im gefüllten Kreis wie in den Einstellungen der Pixel Watch. */
+@Composable
+private fun RoundIcon(icon: Int, accent: Color, on: Color) = Box(Modifier.size(32.dp).clip(CircleShape).background(accent), Alignment.Center) {
+    Icon(painterResource(icon), null, Modifier.size(20.dp), tint = on)
+}
+
+/** Bildmarke aus dem App-Icon. */
+@Composable
+private fun Logo(size: Int, color: Color = MaterialTheme.colorScheme.primary) = Icon(painterResource(R.drawable.ic_pix), null, Modifier.size(size.dp), tint = color)
 
 @Composable
 private fun TransformingLazyColumnItemScope.Heading(spec: TransformationSpec, text: String) = ListHeader(
@@ -208,18 +256,27 @@ private fun MainScreen(ui: UiState, actions: UiActions, go: (String) -> Unit) {
         }
         val test = ui.state.test
         if (test != null) item {
-            Entry(spec, R.drawable.ic_science, "Test läuft", "klingelt in ${((test.deadline - now) / 1000).coerceAtLeast(0)} s, tippen zum Abbrechen",
+            Entry(spec, if (test.nap) R.drawable.ic_snooze else R.drawable.ic_science, if (test.nap) "Nickerchen bis ${formatTime(test.deadline)}" else "Test läuft",
+                if (test.nap) "noch ${formatDuration(((test.deadline - now + 59_999) / 60_000).toInt())}, tippen zum Beenden" else "klingelt in ${((test.deadline - now) / 1000).coerceAtLeast(0)} s, tippen zum Abbrechen",
                 colors.tertiary, colors.onTertiary, colors.onTertiary, actions.cancelTest)
         } else if (ui.state.nightForDeadline != 0L && ui.state.nightForDeadline == s.deadline || Planner.nightPossible(s, now)) item {
             val left = formatDuration(((s.deadline!! - now) / 60_000).toInt())
             when {
                 ui.state.nightForDeadline == s.deadline -> Entry(spec, R.drawable.ic_nights_stay, "Schlaf gut", "Messung läuft, tippen zum Beenden",
                     colors.primaryContainer, colors.onPrimaryContainer, colors.onPrimaryContainer, actions.stopNight)
-                else -> Entry(spec, R.drawable.ic_bedtime, "Gute Nacht", "noch $left",
+                else -> Entry(spec, R.drawable.ic_bedtime, "Gute Nacht",
+                    if (ui.battery < LOW_BATTERY) "Akku ${ui.battery} %, bitte erst laden" else "noch $left",
                     colors.primary, colors.onPrimary, colors.onPrimary, actions.startNight)
             }
         }
         item { Toggle(spec, R.drawable.ic_alarm, "Wecker", c.enabled, daysText(c)) { on -> actions.change { it.copy(enabled = on) } } }
+        val skipped = c.skipUntil.takeIf { it > now && c.enabled }
+        if (skipped != null) item {
+            Entry(spec, R.drawable.ic_alarm_on, "Doch wecken", "${formatDay(skipped, now)} ${formatTime(skipped)} fällt aus") { actions.skip(false) }
+        } else if (s.deadline != null && s.snooze == null && !c.once && s.deadline!! - now < 24 * 3_600_000L) item {
+            Entry(spec, R.drawable.ic_event_busy, "Überspringen", "${formatDay(s.deadline!!, now)} ${formatTime(s.deadline!!)} auslassen") { actions.skip(true) }
+        }
+        if (test == null) item { Entry(spec, R.drawable.ic_snooze, "Nickerchen", "10 bis 90 Minuten") { go("nap") } }
         if (!c.heartRate && c.windowMinutes > 0) item {
             Entry(spec, R.drawable.ic_ecg_heart, "Puls nutzen", "erkennt leichten Schlaf besser") { actions.change { it.copy(heartRate = true) } }
         }
@@ -228,8 +285,10 @@ private fun MainScreen(ui: UiState, actions: UiActions, go: (String) -> Unit) {
         }
         item { Entry(spec, R.drawable.ic_tune, "Einstellungen") { go("settings") } }
         item {
-            Text("Pix ${actions.version}", Modifier.fillMaxWidth().padding(top = 6.dp), textAlign = TextAlign.Center,
-                style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+            Row(Modifier.fillMaxWidth().padding(top = 6.dp), Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) {
+                Logo(16)
+                Text("Pix ${actions.version}", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+            }
         }
     }
 }
@@ -245,6 +304,7 @@ private fun Hero(ui: UiState, now: Long, onClick: () -> Unit) {
             .padding(vertical = 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
+        Logo(if (smallWatch()) 16 else 20)
         Text(
             when {
                 ui.state.phase == Phase.SNOOZED -> "Schlummert bis"
@@ -277,8 +337,14 @@ private fun SettingsScreen(c: AlarmConfig, actions: UiActions, go: (String) -> U
         Entry(spec, R.drawable.ic_motion_sensor_active, "Empfindlichkeit", SENSITIVITY[c.sensitivity.ordinal].first.lowercase()) { go("sensitivity") }
     }
     item { Heading(spec, "Klingeln") }
-    item { Entry(spec, R.drawable.ic_vibration, "Vibration", VIBRATION[c.vibration.ordinal].first.lowercase()) { go("vibration") } }
-    item { Toggle(spec, R.drawable.ic_volume_up, "Ton", c.sound, "nach 20 Sekunden") { on -> actions.change { it.copy(sound = on) } } }
+    item { Entry(spec, R.drawable.ic_vibration, "Vibration", Labels.of(c.vibration).first) { go("vibration") } }
+    item { Toggle(spec, R.drawable.ic_volume_up, "Ton", c.sound, if (c.sound) Labels.of(c.tone).first else "nur Vibration") { on -> actions.change { it.copy(sound = on) } } }
+    if (c.sound) {
+        item { Entry(spec, R.drawable.ic_music_note, "Weckton", Labels.of(c.tone).first) { go("tone") } }
+        item { Entry(spec, R.drawable.ic_schedule, "Ton beginnt", Labels.delay(c.toneDelay)) { go("toneDelay") } }
+        item { Entry(spec, R.drawable.ic_volume_up, "Lautstärke", "${c.volume} %") { go("volume") } }
+    }
+    item { Entry(spec, R.drawable.ic_snooze, "Schlummern", "${c.snoozeMinutes} min") { go("snooze") } }
     item { Heading(spec, "Schlaf") }
     item { Entry(spec, R.drawable.ic_bedtime, "Schlafziel", formatDuration(c.goalMinutes)) { go("goal") } }
     item { Toggle(spec, R.drawable.ic_schedule, "Schlafenszeit", c.bedtimeReminder, "erinnern") { on -> actions.change { it.copy(bedtimeReminder = on) } } }
@@ -302,7 +368,9 @@ private fun DaysScreen(c: AlarmConfig, actions: UiActions) = PixList { spec ->
     item { Heading(spec, if (c.once) "Klingelt einmal" else "Klingelt ${daysText(c)}") }
     items(7) { i ->
         val day = DayOfWeek.entries[i]
-        Toggle(spec, null, DAY_LONG[i], !c.once && c.ringsOn(day)) { actions.change { it.toggled(day) } }
+        // Eigene Zeiten werden in der Handy-App gestellt, hier nur angezeigt
+        val own = c.dayTimes[i]?.takeIf { !c.once }?.let { "%02d:%02d".format(it / 60, it % 60) }
+        Toggle(spec, null, DAY_LONG[i], !c.once && c.ringsOn(day), own) { actions.change { it.toggled(day) } }
     }
 }
 

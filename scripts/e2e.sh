@@ -281,6 +281,30 @@ t_vibration_steady() { # Vibration läuft beim Klingeln ohne spürbare Lücken, 
   say "Lücken: $gaps von 56 Messungen"; return $bad
 }
 
+t_nap() { # Nickerchen übersteht den Tod der App und lässt den echten Wecker stehen
+  cmd alarm --ei min 3000; sleep 1; cmd nap --ei min 1
+  wait_log "EVALUATE cause=nap-start .*deadline=[0-9]+ test=[0-9]+" 5 || return 1; cmd kill
+  wait_log "RING_START reason=NAP" 80 || return 1; sleep 2; check_ringing || return 1
+  clear_log; cmd dismiss; wait_log "EVALUATE cause=dismiss phase=IDLE deadline=[0-9]+ test=null" 5
+}
+
+t_skip() { # Übersprungener Wecker klingelt nicht, zurückgenommen schon
+  cmd alarm --ei min 5; sleep 1; cmd skip --ei on 1; sleep 65; no_log "RING_START" || return 1
+  cmd alarm --ei min 5; sleep 1; cmd skip --ei on 1; sleep 1; cmd skip --ei on 0
+  wait_log "RING_START reason=DEADLINE" 75
+}
+
+t_tones() { # Jeder Weckton spielt beim Klingeln wirklich, sofort und in eingestellter Lautstärke
+  local t
+  for t in CLASSIC SUNRISE BELLS BIRDS KALIMBA DIGITAL WAVES FANFARE; do
+    clear_log; cmd tone --es name $t --ei delay 0 --ei volume 40; cmd test --ei window 3 --ei deadline 3
+    wait_log "RING_SOUND tone=$t " 15 || return 1; sleep 1; no_log "SOUND_FAILED" || return 1
+    adb shell dumpsys audio | grep -E "AudioPlaybackConfiguration.*USAGE_ALARM" | has "state:started" || { say "$t: kein laufender Weckton"; adb shell dumpsys audio | grep -i "AudioPlaybackConf" | cut -c1-250 | head -5; return 1; }
+    cmd dismiss; sleep 1
+  done
+  cmd tone --es name CLASSIC
+}
+
 t_bedtime() { # Schlafenszeit-Erinnerung erscheint, "Gute Nacht" startet die Messung und räumt sie weg
   adb shell input keyevent KEYCODE_HOME; still; cmd bedtime
   wait_log "BEDTIME_SHOWN" 140 || return 1; sleep 1

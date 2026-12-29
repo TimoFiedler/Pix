@@ -82,7 +82,7 @@ class RingActivity : ComponentActivity() {
             BackHandler(morning == null) {}
             PixTheme {
                 val stats = morning
-                if (stats == null) RingScreen(onSnooze = { AlarmEngine.snooze(this) }, onDismiss = ::dismiss)
+                if (stats == null) RingScreen(Store(this).config.snoozeMinutes, onSnooze = { AlarmEngine.snooze(this) }, onDismiss = ::dismiss)
                 else MorningScreen(stats) { mood ->
                     if (mood != null) AlarmEngine.rateNight(this, stats.deadline, mood)
                     finishAndRemoveTask()
@@ -117,7 +117,7 @@ class RingActivity : ComponentActivity() {
 private const val HOLD_MS = 900
 
 @Composable
-fun RingScreen(onSnooze: () -> Unit, onDismiss: () -> Unit) {
+fun RingScreen(snoozeMinutes: Int, onSnooze: () -> Unit, onDismiss: () -> Unit) {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(1000) } }
     val hold = remember { Animatable(0f) }
@@ -142,7 +142,7 @@ fun RingScreen(onSnooze: () -> Unit, onDismiss: () -> Unit) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 val h = LocalHapticFeedback.current
                 BigButton(
-                    R.drawable.ic_snooze, "5 min", MaterialTheme.colorScheme.secondaryContainer, MaterialTheme.colorScheme.onSecondaryContainer,
+                    R.drawable.ic_snooze, "$snoozeMinutes min", MaterialTheme.colorScheme.secondaryContainer, MaterialTheme.colorScheme.onSecondaryContainer,
                     Modifier.clickable(role = Role.Button, onClickLabel = "Schlummern") { h.performHapticFeedback(HapticFeedbackType.Confirm); onSnooze() }
                         .semantics { contentDescription = "Schlummern" },
                 )
